@@ -44,6 +44,7 @@ import {
 import { getMyRegistrationsForEvent } from '../../data/playerApi';
 import { COURT_TYPES } from '../../data/constants';
 import { formatDateRange } from '../../utils/format';
+import { waitlistReason } from '../../utils/waitlist';
 import { usableCourts } from '../../utils/courts';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -70,58 +71,86 @@ function FactTile({ icon: Icon, sub, label }) {
   );
 }
 
+function availabilityLabel(closed, waitlist) {
+  if (closed) return 'Closed';
+  if (waitlist === 'closed') return 'Registration closed';
+  if (waitlist === 'full') return 'Waiting list';
+  return 'Open';
+}
+
+function availabilityTone(closed, waitlist) {
+  if (closed) return 'bg-ink-100 text-ink-500';
+  if (waitlist) return 'bg-amber-100 text-amber-800';
+  return 'bg-brand-50 text-brand-700';
+}
+
 function CategoryCard({ cat, count, closed, myReg, onViewDetails }) {
   const [expanded, setExpanded] = useState(false);
   const activeCount = count?.active_count || 0;
-  const full = cat.max_slots != null && activeCount >= cat.max_slots;
+  const waitlist = waitlistReason(cat, activeCount);
   const longDescription = (cat.description || '').length > 160;
   const hasQualification = (cat.qualification || []).length > 0 || cat.qualification_notes || cat.disqualification_notes;
+  // Closed or full: the card recedes (faded, flat, dashed edge, no lift) so open
+  // divisions stand out — but the status badge and the button stay crisp,
+  // because joining the waiting list is still a real action.
+  const unavailable = Boolean(closed || waitlist);
+  const muted = unavailable ? 'opacity-55 grayscale' : '';
+  const fillPct = cat.max_slots ? Math.min(100, Math.round((activeCount / cat.max_slots) * 100)) : 0;
 
   return (
-    <div className="hover-lift flex flex-col rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
+    <div
+      className={`flex flex-col rounded-2xl border p-5 ${
+        unavailable ? 'border-dashed border-ink-200 bg-ink-50/60' : 'hover-lift border-ink-100 bg-white shadow-sm'
+      }`}
+    >
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-ink-900">{cat.name}</span>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-            closed ? 'bg-ink-100 text-ink-500' : full ? 'bg-amber-100 text-amber-800' : 'bg-brand-50 text-brand-700'
-          }`}
-        >
-          {closed ? 'Closed' : full ? 'Waiting list' : 'Open'}
-        </span>
+        <span className={`font-semibold text-ink-900 ${muted}`}>{cat.name}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${availabilityTone(closed, waitlist)}`}>{availabilityLabel(closed, waitlist)}</span>
         {myReg && <RegistrationStatusBadge status={myReg.status} />}
       </div>
-      <div className="mt-1 text-xs text-ink-500">
+      <div className={`mt-1 text-xs text-ink-500 ${muted}`}>
         {cat.match_type} &middot; {cat.format} &middot; {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
         {cat.max_slots ? ` · ${activeCount}/${cat.max_slots} slots` : ''}
       </div>
-      {cat.description && (
-        <div className="mt-2">
-          <p className={`whitespace-pre-line text-xs text-ink-600 ${expanded ? '' : 'line-clamp-3'}`}>{renderRichText(cat.description)}</p>
-          {longDescription && (
-            <button onClick={() => setExpanded((e) => !e)} className="mt-1 text-[11px] font-bold text-brand-600 hover:text-brand-700">
-              {expanded ? 'Show less' : 'Read more'}
-            </button>
-          )}
+      {cat.max_slots != null && cat.max_slots > 0 && (
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-ink-100" aria-hidden="true">
+          <div className={`h-full rounded-full ${waitlist ? 'bg-amber-400' : 'bg-brand-500'}`} style={{ width: `${waitlist === 'full' ? 100 : fillPct}%` }} />
         </div>
       )}
-      {(cat.prize_champion || cat.prize_runner_up) && (
-        <div className="mt-1 flex items-center gap-1 text-xs text-amber-700">
-          <Trophy size={12} /> {cat.prize_champion}
-          {cat.prize_runner_up ? ` · ${cat.prize_runner_up}` : ''}
-        </div>
-      )}
-      {hasQualification && (
-        <div className="mt-1 flex items-center gap-1 text-xs text-brand-600">
-          <ShieldCheck size={12} /> Qualification requirements apply
-        </div>
-      )}
+      <div className={muted}>
+        {cat.description && (
+          <div className="mt-2">
+            <p className={`whitespace-pre-line text-xs text-ink-600 ${expanded ? '' : 'line-clamp-3'}`}>{renderRichText(cat.description)}</p>
+            {longDescription && (
+              <button onClick={() => setExpanded((e) => !e)} className="mt-1 text-[11px] font-bold text-brand-600 hover:text-brand-700">
+                {expanded ? 'Show less' : 'Read more'}
+              </button>
+            )}
+          </div>
+        )}
+        {(cat.prize_champion || cat.prize_runner_up) && (
+          <div className="mt-1 flex items-center gap-1 text-xs text-amber-700">
+            <Trophy size={12} /> {cat.prize_champion}
+            {cat.prize_runner_up ? ` · ${cat.prize_runner_up}` : ''}
+          </div>
+        )}
+        {hasQualification && (
+          <div className="mt-1 flex items-center gap-1 text-xs text-brand-600">
+            <ShieldCheck size={12} /> Qualification requirements apply
+          </div>
+        )}
+      </div>
       <button
         onClick={() => onViewDetails(cat)}
-        className={`mt-3 flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-center text-xs font-bold shadow-sm transition ${
-          closed ? 'bg-ink-100 text-ink-600 hover:bg-ink-200' : 'bg-brand-600 text-white hover:bg-brand-700'
+        className={`mt-3 flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-center text-xs font-bold transition-colors ${
+          closed
+            ? 'bg-ink-100 text-ink-600 hover:bg-ink-200'
+            : waitlist
+              ? 'bg-white text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50'
+              : 'bg-brand-600 text-white shadow-sm hover:bg-brand-700'
         }`}
       >
-        <ShieldCheck size={13} /> {closed ? 'View division details' : 'View qualification & register'}
+        <ShieldCheck size={13} /> {closed ? 'View division details' : waitlist ? 'View details · Join waiting list' : 'View qualification & register'}
       </button>
     </div>
   );
@@ -129,20 +158,14 @@ function CategoryCard({ cat, count, closed, myReg, onViewDetails }) {
 
 function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
   const activeCount = count?.active_count || 0;
-  const full = cat.max_slots != null && activeCount >= cat.max_slots;
+  const waitlist = waitlistReason(cat, activeCount);
   const qualification = cat.qualification || [];
 
   return (
     <Modal open onClose={onClose} title={cat.name} icon={Trophy} maxWidth="max-w-xl">
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-              closed ? 'bg-ink-100 text-ink-500' : full ? 'bg-amber-100 text-amber-800' : 'bg-brand-50 text-brand-700'
-            }`}
-          >
-            {closed ? 'Closed' : full ? 'Waiting list' : 'Open'}
-          </span>
+          <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${availabilityTone(closed, waitlist)}`}>{availabilityLabel(closed, waitlist)}</span>
           {myReg && <RegistrationStatusBadge status={myReg.status} />}
           <span className="text-xs text-ink-500">
             {cat.match_type} &middot; {cat.format} &middot; {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
@@ -216,6 +239,15 @@ function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
           </p>
         )}
 
+        {!closed && waitlist && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span className="font-semibold">
+              {waitlist === 'closed' ? 'Registration for this division is closed.' : 'This division is full.'}
+            </span>{' '}
+            You can still join the waiting list — no payment needed now. The organizer will contact you if a spot opens.
+          </div>
+        )}
+
         {closed ? (
           <div className="rounded-2xl bg-ink-50 px-5 py-3 text-center text-sm font-semibold text-ink-500">
             This event has ended — registration is closed.
@@ -225,7 +257,7 @@ function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
             to={`${linkBase}/register?category=${cat.id}`}
             className="block rounded-full bg-brand-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
-            {full ? 'Join waiting list' : 'Register for this division'}
+            {waitlist ? 'Join waiting list' : 'Register for this division'}
           </Link>
         )}
       </div>
@@ -418,16 +450,18 @@ export default function PublicEventPage() {
     }
   }
 
-  const cappedCategories = categories.filter((c) => c.max_slots != null);
+  const activeCountFor = (c) => counts.find((x) => x.category_id === c.id)?.active_count || 0;
+  const allWaitlisted = categories.length > 0 && categories.every((c) => waitlistReason(c, activeCountFor(c)));
+  const cappedCategories = categories.filter((c) => c.max_slots != null && !c.registration_closed);
   const totalCap = cappedCategories.reduce((sum, c) => sum + c.max_slots, 0);
-  const totalFilled = cappedCategories.reduce((sum, c) => sum + (counts.find((x) => x.category_id === c.id)?.active_count || 0), 0);
+  const totalFilled = cappedCategories.reduce((sum, c) => sum + Math.min(c.max_slots, activeCountFor(c)), 0);
   const slotsInfo =
-    cappedCategories.length > 0
+    cappedCategories.length > 0 || allWaitlisted
       ? {
           total: totalCap,
           filled: totalFilled,
-          pct: totalCap > 0 ? Math.min(100, Math.round((totalFilled / totalCap) * 100)) : 0,
-          label: totalFilled >= totalCap ? 'Waitlist only' : `${totalCap - totalFilled} spot${totalCap - totalFilled === 1 ? '' : 's'} left`,
+          pct: allWaitlisted ? 100 : totalCap > 0 ? Math.min(100, Math.round((totalFilled / totalCap) * 100)) : 0,
+          label: allWaitlisted || totalFilled >= totalCap ? 'Waitlist only' : `${totalCap - totalFilled} spot${totalCap - totalFilled === 1 ? '' : 's'} left`,
         }
       : null;
 
@@ -520,9 +554,11 @@ export default function PublicEventPage() {
                   <div className="h-1.5 w-20 overflow-hidden rounded-full bg-ink-100">
                     <div className="h-full rounded-full bg-brand-600" style={{ width: `${slotsInfo.pct}%` }} />
                   </div>
-                  <span className="text-[11px] text-ink-400">
-                    {slotsInfo.filled}/{slotsInfo.total}
-                  </span>
+                  {slotsInfo.total > 0 && (
+                    <span className="text-[11px] text-ink-400">
+                      {slotsInfo.filled}/{slotsInfo.total}
+                    </span>
+                  )}
                 </div>
               )}
             </div>

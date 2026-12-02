@@ -3,31 +3,29 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   Activity,
   ArrowLeftRight,
-  CheckCircle2,
+  Check,
   ChevronDown,
+  ClipboardCheck,
   Download,
   FileSpreadsheet,
-  ImageIcon,
-  Link2,
   Lock,
+  LockOpen,
   Pencil,
   QrCode,
-  Receipt,
   Search,
   Shuffle,
   Trash2,
   UserPlus,
   X,
-  XCircle,
 } from 'lucide-react';
 import {
   createRegistration,
   createRegistrationsBulk,
   deleteRegistration,
-  getRegistrationFileUrl,
   listActivity,
   listCategories,
   listRegistrations,
+  updateCategory,
   updateRegistration,
   updateRegistrationStatus,
 } from '../../../data/eventsApi';
@@ -46,12 +44,12 @@ import ConnectionStatusPill from '../../../components/organizer/ConnectionStatus
 import DateRangePicker from '../../../components/ui/DateRangePicker';
 import { toLocalYmd } from '../../../utils/format';
 import EditRegistrationModal from '../../../components/organizer/EditRegistrationModal';
-import ProfileLinksModal, { FacebookGlyph } from '../../../components/organizer/ProfileLinksModal';
-import { profilePlatform, registrationProfiles } from '../../../utils/socialProfile';
+import RegistrationReviewModal from '../../../components/organizer/RegistrationReviewModal';
+import RowActionsMenu from '../../../components/organizer/RowActionsMenu';
+import { needsPaymentNote, reviewSummary } from '../../../utils/registrationReview';
 import AddPlayerModal from '../../../components/organizer/AddPlayerModal';
 import TransferBadge from '../../../components/organizer/TransferBadge';
 import TransferPlayerModal from '../../../components/organizer/TransferPlayerModal';
-import Modal from '../../../components/ui/Modal';
 import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/player/RegistrationStatusBadge';
 import { PLAN_LIMITS } from '../../../data/plans';
 
@@ -91,23 +89,6 @@ function checkinTitle(r) {
 // actually renders. `isCollapsed` already accounts for the "a filter/search
 // is active" override — the caller decides that, this component just draws
 // whatever it's told.
-// One small button for all of a registration's profile links, so the table
-// stays as compact as it was. A Facebook "f" when every link given is a
-// Facebook profile, a plain link icon otherwise; nothing when there are none.
-function ProfileLinksButton({ registration, onClick }) {
-  const urls = registrationProfiles(registration)
-    .map((p) => p.url)
-    .filter(Boolean);
-  if (urls.length === 0) return null;
-  const facebook = urls.every((u) => profilePlatform(u) === 'Facebook');
-  const label = urls.length > 1 ? 'View profile links' : 'View profile link';
-  return (
-    <button onClick={onClick} title={label} aria-label={label} className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 text-blue-600 hover:bg-blue-100">
-      {facebook ? <FacebookGlyph size={14} /> : <Link2 size={13} />}
-    </button>
-  );
-}
-
 function CategorySection({
   cat,
   catRegs,
@@ -119,11 +100,11 @@ function CategorySection({
   isCollapsed,
   onToggle,
   onDrawBrackets,
+  onToggleRegistration,
   bracketAssignments,
   onApprove,
   onDeny,
-  onViewPhoto,
-  onViewLinks,
+  onReview,
   onEdit,
   onRemove,
   transfersByReg,
@@ -132,29 +113,50 @@ function CategorySection({
 }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-ink-100 bg-ink-50/70 px-5 py-3">
-        <button type="button" onClick={onToggle} className="flex flex-1 flex-wrap items-center gap-2 text-left">
+      <div className="flex flex-col gap-2.5 border-b border-ink-100 bg-ink-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5">
+        <button type="button" onClick={onToggle} className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
           <ChevronDown size={16} className={`shrink-0 text-ink-400 transition-transform duration-300 ease-out ${isCollapsed ? '' : 'rotate-180'}`} />
           <span className="font-display text-sm font-bold text-ink-800">{cat.name}</span>
-          <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-500 ring-1 ring-ink-200">
+          <span className="whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-500 ring-1 ring-ink-200">
             {catRegs.length} registered
             {cat.max_slots ? ` · max ${cat.max_slots}` : ''}
           </span>
           {playerCap != null && (
             <span
               title={approved > playerCap ? `Over this event's ${planLabel} limit — added before the limit was enforced` : undefined}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${capTone}`}
+              className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${capTone}`}
             >
               {approved} approved · plan limit {playerCap}
             </span>
           )}
+          {cat.registration_closed && (
+            <span className="whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 ring-1 ring-violet-200">
+              Registration closed · waiting list only
+            </span>
+          )}
         </button>
-        <button
-          onClick={onDrawBrackets}
-          className="flex shrink-0 items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-[11px] font-bold text-brand-700 transition hover:bg-brand-100"
-        >
-          <Shuffle size={12} /> Draw brackets
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {onToggleRegistration && (
+            <button
+              onClick={onToggleRegistration}
+              title={cat.registration_closed ? 'Reopen registration for this category' : 'Close registration — new players can only join the waiting list'}
+              className={`press-scale flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold ring-1 ${
+                cat.registration_closed
+                  ? 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50'
+                  : 'bg-white text-violet-700 ring-violet-200 hover:bg-violet-50'
+              }`}
+            >
+              {cat.registration_closed ? <LockOpen size={12} /> : <Lock size={12} />}
+              {cat.registration_closed ? 'Reopen registration' : 'Close registration'}
+            </button>
+          )}
+          <button
+            onClick={onDrawBrackets}
+            className="press-scale flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-50 px-3 py-1.5 text-[11px] font-bold text-brand-700 hover:bg-brand-100"
+          >
+            <Shuffle size={12} /> Draw brackets
+          </button>
+        </div>
       </div>
       <div className="grid transition-[grid-template-rows] duration-300 ease-out" style={{ gridTemplateRows: isCollapsed ? '0fr' : '1fr' }}>
         <div className="overflow-hidden">
@@ -173,7 +175,7 @@ function CategorySection({
                 <thead>
                   <tr className="border-b border-ink-100 text-[11px] font-bold uppercase tracking-wide text-ink-400">
                     <th className="px-4 py-2.5 text-left">Player</th>
-                    <th className="hidden px-4 py-2.5 text-left sm:table-cell">Club</th>
+                    <th className="hidden px-4 py-2.5 text-left 2xl:table-cell">Club</th>
                     <th className="hidden px-4 py-2.5 text-left sm:table-cell">Status</th>
                     <th className="hidden px-4 py-2.5 text-right sm:table-cell">Actions</th>
                   </tr>
@@ -181,8 +183,16 @@ function CategorySection({
                 <tbody>
                   {visibleRegs.map((r) => {
                     const status = (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <RegistrationStatusBadge status={r.status} />
+                        {needsPaymentNote(r) && (
+                          <span
+                            title="Waiting-list entry — collect the fee directly if you approve"
+                            className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200"
+                          >
+                            No payment yet
+                          </span>
+                        )}
                         {transfersByReg[r.id]?.to_category_id === r.category_id && (
                           <TransferBadge
                             title={`Transferred from ${transfersByReg[r.id].from_category}${transfersByReg[r.id].from_bracket ? ` · Bracket ${transfersByReg[r.id].from_bracket}` : ''}`}
@@ -211,72 +221,46 @@ function CategorySection({
                           ))}
                       </div>
                     );
+                    const inBracket = bracketAssignments[r.id] ? 'Already placed in a bracket — remove them from the bracket first' : null;
+                    const summary = reviewSummary(r);
+                    const menuItems = [
+                      { label: 'Edit details', icon: Pencil, onClick: () => onEdit(r) },
+                      ...(onTransfer && r.status === 'approved' ? [{ label: 'Transfer category', icon: ArrowLeftRight, onClick: () => onTransfer(r) }] : []),
+                      { label: 'Remove', icon: Trash2, onClick: () => onRemove(r), danger: true, divider: true, disabledReason: inBracket },
+                    ];
                     const actions = (
                       <>
                         {r.status !== 'approved' && (
-                          <button onClick={() => onApprove(r)} title="Approve" className="flex h-7 items-center justify-center gap-1 rounded-full bg-brand-50 px-2.5 text-xs font-bold text-brand-700 hover:bg-brand-100">
-                            <CheckCircle2 size={14} /> Approve
+                          <button
+                            onClick={() => onApprove(r)}
+                            className="press-scale flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-brand-50 px-3.5 text-xs font-bold text-brand-700 hover:bg-brand-100"
+                          >
+                            <Check size={14} /> Approve
                           </button>
                         )}
                         {r.status !== 'denied' && (
                           <button
                             onClick={() => onDeny(r)}
-                            disabled={Boolean(bracketAssignments[r.id])}
-                            title={bracketAssignments[r.id] ? 'Already placed in a bracket — remove them from the bracket first' : 'Deny'}
-                            className="flex h-7 w-7 items-center justify-center rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-rose-50"
+                            disabled={Boolean(inBracket)}
+                            title={inBracket || undefined}
+                            className="press-scale flex h-9 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-bold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                           >
-                            <XCircle size={14} />
+                            Deny
                           </button>
                         )}
-                        <ProfileLinksButton registration={r} onClick={() => onViewLinks(r)} />
-                        {r.photo_path && (
+                        {(summary.count > 0 || needsPaymentNote(r)) && (
                           <button
-                            onClick={() => onViewPhoto(r, 'photo_path', r.player2_name ? 'Player 1 ID' : 'ID Photo')}
-                            title={r.player2_name ? 'View Player 1 ID' : 'View ID photo'}
-                            className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-50 text-violet-600 hover:bg-violet-100"
+                            onClick={() => onReview(r)}
+                            title={summary.title}
+                            className="press-scale flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full pl-3.5 pr-2 text-xs font-bold text-ink-700 ring-1 ring-ink-200 hover:bg-ink-50"
                           >
-                            <ImageIcon size={13} />
+                            <ClipboardCheck size={14} /> Review
+                            {summary.count > 0 && (
+                              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-ink-100 px-1.5 text-[10px] text-ink-600">{summary.count}</span>
+                            )}
                           </button>
                         )}
-                        {r.player2_photo_path && (
-                          <button
-                            onClick={() => onViewPhoto(r, 'player2_photo_path', 'Player 2 ID')}
-                            title="View Player 2 ID"
-                            className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-50 text-violet-600 hover:bg-violet-100"
-                          >
-                            <ImageIcon size={13} />
-                          </button>
-                        )}
-                        {r.payment_proof_path && (
-                          <button
-                            onClick={() => onViewPhoto(r, 'payment_proof_path', 'Payment Proof')}
-                            title="View payment proof"
-                            className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
-                          >
-                            <Receipt size={13} />
-                          </button>
-                        )}
-                        {onTransfer && r.status === 'approved' && (
-                          <button
-                            onClick={() => onTransfer(r)}
-                            title="Transfer category"
-                            aria-label="Transfer category"
-                            className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-50 text-amber-600 hover:bg-amber-100"
-                          >
-                            <ArrowLeftRight size={13} />
-                          </button>
-                        )}
-                        <button onClick={() => onEdit(r)} title="Edit" className="flex h-7 w-7 items-center justify-center rounded-full bg-sky-50 text-sky-600 hover:bg-sky-100">
-                          <Pencil size={13} />
-                        </button>
-                        <button
-                          onClick={() => onRemove(r)}
-                          disabled={Boolean(bracketAssignments[r.id])}
-                          title={bracketAssignments[r.id] ? 'Already placed in a bracket — remove them from the bracket first' : 'Remove'}
-                          className="flex h-7 w-7 items-center justify-center rounded-full bg-ink-100 text-ink-500 hover:bg-ink-200 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink-100"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        <RowActionsMenu items={menuItems} />
                       </>
                     );
                     return (
@@ -290,16 +274,16 @@ function CategorySection({
                             <div className="break-words text-xs text-ink-400">{[r.player_email, r.phone].filter(Boolean).join(' · ')}</div>
                           )}
                           {r.address && <div className="text-xs text-ink-400">{r.address}</div>}
+                          {r.club_name && <div className="text-xs text-ink-500 2xl:hidden">{r.club_name}</div>}
                           <div className="sm:hidden">
-                            {r.club_name && <div className="text-xs text-ink-500">{r.club_name}</div>}
                             <div className="mt-2">{status}</div>
-                            <div className="mt-2 flex flex-wrap gap-1.5">{actions}</div>
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">{actions}</div>
                           </div>
                         </td>
-                        <td className="hidden px-4 py-2.5 text-ink-600 sm:table-cell">{r.club_name || '—'}</td>
+                        <td className="hidden px-4 py-2.5 text-ink-600 2xl:table-cell">{r.club_name || '—'}</td>
                         <td className="hidden px-4 py-2.5 sm:table-cell">{status}</td>
                         <td className="hidden px-4 py-2.5 sm:table-cell">
-                          <div className="flex justify-end gap-1.5">{actions}</div>
+                          <div className="flex items-center justify-end gap-1.5">{actions}</div>
                         </td>
                       </tr>
                     );
@@ -333,8 +317,7 @@ export default function RegistrationsPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
-  const [photoPreview, setPhotoPreview] = useState(null); // { url, name }
-  const [linksReg, setLinksReg] = useState(null);
+  const [reviewing, setReviewing] = useState(null);
   const [collapsedCategoryIds, setCollapsedCategoryIds] = useState(() => new Set());
   const [statusFilter, setStatusFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -451,6 +434,21 @@ export default function RegistrationsPage() {
     }
   };
 
+  // Changing a category needs Edit event (categories_update_owner), so staff
+  // with only Registrations don't get a toggle the database would refuse.
+  const canToggleRegistration = (isOwner || can('edit_event')) && !isLocked;
+  const toggleRegistrationClosed = async (cat) => {
+    if (blockIfLocked() || blockIfOffline()) return;
+    const closed = !cat.registration_closed;
+    try {
+      await updateCategory(cat.id, { registration_closed: closed });
+      setCategories((prev) => prev.map((c) => (c.id === cat.id ? { ...c, registration_closed: closed } : c)));
+      pushToast(closed ? `${cat.name}: registration closed — new players join the waiting list` : `${cat.name}: registration reopened`, 'success');
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
   const removeRegistration = async (reg) => {
     if (blockIfLocked() || blockIfOffline()) return;
     const ok = await confirm({ title: `Remove ${reg.player_name}?`, message: 'This permanently deletes their registration — useful for accidental duplicates.', confirmLabel: 'Remove' });
@@ -458,21 +456,6 @@ export default function RegistrationsPage() {
     try {
       await deleteRegistration(reg.id);
       setRegistrations((prev) => prev.filter((r) => r.id !== reg.id));
-    } catch (e) {
-      pushToast(e.message, 'error');
-    }
-  };
-
-  // Renders the signed URL inside an <img> in a lightbox rather than
-  // window.open()-ing it directly — Supabase Storage's response sets
-  // Content-Disposition in a way that made the browser download the file
-  // instead of displaying it. An <img src> load isn't subject to that.
-  // field/label pick which of a registration's two possible images to show
-  // (ID photo vs. payment proof) — same lightbox, different source column.
-  const viewPhoto = async (reg, field, label) => {
-    try {
-      const url = await getRegistrationFileUrl(reg[field]);
-      setPhotoPreview({ url, name: reg.player_name, label });
     } catch (e) {
       pushToast(e.message, 'error');
     }
@@ -707,11 +690,11 @@ export default function RegistrationsPage() {
                     isCollapsed={!isFiltering && collapsedCategoryIds.has(cat.id)}
                     onToggle={() => toggleCategory(cat.id)}
                     onDrawBrackets={() => navigate(`/events/${eventId}/brackets`)}
+                    onToggleRegistration={canToggleRegistration ? () => toggleRegistrationClosed(cat) : null}
                     bracketAssignments={bracketAssignments}
                     onApprove={(r) => setStatus(r, 'approved')}
                     onDeny={(r) => setStatus(r, 'denied')}
-                    onViewPhoto={viewPhoto}
-                    onViewLinks={setLinksReg}
+                    onReview={setReviewing}
                     onEdit={setEditingReg}
                     onRemove={removeRegistration}
                     transfersByReg={transfersByReg}
@@ -789,13 +772,15 @@ export default function RegistrationsPage() {
         </Suspense>
       )}
 
-      {linksReg && <ProfileLinksModal registration={linksReg} onClose={() => setLinksReg(null)} />}
-
-      {photoPreview && (
-        <Modal open onClose={() => setPhotoPreview(null)} title={photoPreview.label || 'Registration photo'} icon={ImageIcon}>
-          <p className="mb-3 text-xs text-ink-500">{photoPreview.name}</p>
-          <img src={photoPreview.url} alt="Registration" className="max-h-[70vh] w-full rounded-xl border border-ink-100 object-contain" />
-        </Modal>
+      {reviewing && (
+        <RegistrationReviewModal
+          registration={reviewing}
+          categoryName={categories.find((c) => c.id === reviewing.category_id)?.name}
+          onApprove={reviewing.status !== 'approved' ? (r) => setStatus(r, 'approved') : null}
+          onDeny={reviewing.status !== 'denied' ? (r) => setStatus(r, 'denied') : null}
+          denyBlockedReason={bracketAssignments[reviewing.id] ? 'Already placed in a bracket — remove them from the bracket first' : null}
+          onClose={() => setReviewing(null)}
+        />
       )}
     </EventWorkspaceLayout>
   );

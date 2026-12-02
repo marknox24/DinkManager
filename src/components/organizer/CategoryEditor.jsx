@@ -8,6 +8,7 @@ import { useToast } from '../../context/ToastContext';
 import FormField, { inputClass, textareaClass } from '../ui/FormField';
 import Select from '../ui/Select';
 import ImageDropzone from '../ui/ImageDropzone';
+import Switch from '../ui/Switch';
 import FormattableTextarea from '../ui/FormattableTextarea';
 import PlayoffStagesEditor from './PlayoffStagesEditor';
 import QualificationEditor from './QualificationEditor';
@@ -60,6 +61,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
     local.format,
     local.fee_amount > 0 ? `${local.fee_amount} ${local.fee_currency}` : 'Free',
     local.max_slots ? `Max ${local.max_slots}` : null,
+    local.registration_closed ? 'Registration closed' : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -252,6 +254,16 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                 />
               </div>
             </FormField>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white px-3.5 py-3">
+            <div>
+              <div className="text-sm font-semibold text-ink-800">Accepting registrations</div>
+              <div className="text-xs text-ink-500">
+                When off (or when Max slots is reached), new players can only join the waiting list — no payment asked.
+              </div>
+            </div>
+            <Switch checked={!local.registration_closed} onChange={(open) => commit({ registration_closed: !open })} />
           </div>
 
           {/round robin/i.test(local.format || '') && (

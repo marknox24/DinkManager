@@ -511,6 +511,10 @@ alter table categories add column if not exists disqualification_notes text;
 -- Must fall within the event's start_date/end_date range (not enforced in
 -- SQL — Settings only ever offers days inside that range as choices).
 alter table categories add column if not exists scheduled_date date;
+-- Organizer switch on a category. Closed, new public sign-ups can still come
+-- in but only onto the waiting list (no payment asked) — see
+-- assign_registration_waitlist() further down.
+alter table categories add column if not exists registration_closed boolean not null default false;
 
 alter table categories enable row level security;
 
@@ -1229,16 +1233,18 @@ alter table registrations enable row level security;
 
 -- Anyone can submit a registration to a published, open event. A signed-in
 -- submitter may only attach their OWN id, never someone else's, and it
--- always lands as 'pending' — only the organizer approves. Without the
--- status pin a player could insert themselves as 'approved' via a raw API
--- call, skipping the organizer entirely (RegisterPage.jsx never sets status,
--- so the legitimate flow always relies on the 'pending' column default).
+-- always lands as 'pending' or 'waitlisted' — only the organizer approves.
+-- Without the status pin a player could insert themselves as 'approved' via
+-- a raw API call, skipping the organizer entirely. Which of the two it is
+-- isn't the client's call: assign_registration_waitlist() overwrites the
+-- status before this check runs (WITH CHECK is evaluated after BEFORE
+-- triggers).
 drop policy if exists "registrations_insert_public" on registrations;
 create policy "registrations_insert_public" on registrations for insert
   with check (
     exists (select 1 from events e where e.id = registrations.event_id and e.is_published = true and e.status <> 'finished')
     and (player_id is null or player_id = auth.uid())
-    and status = 'pending'
+    and status in ('pending', 'waitlisted')
   );
 
 -- Lets the organizer insert registrations directly (manual add + Excel
@@ -1372,6 +1378,54 @@ drop trigger if exists registrations_check_duplicate_player on registrations;
 create trigger registrations_check_duplicate_player
   before insert or update on registrations
   for each row execute function check_registration_duplicate_player();
+
+-- A new pending/waitlisted row goes on the waiting list when its category is
+-- closed (categories.registration_closed) or already holds max_slots
+-- pending+approved entries (the same count public_category_counts shows);
+-- otherwise it's pending. Organizer inserts ('approved' manual adds /
+-- imports) are left alone. Security definer so the count sees every row,
+-- not just what the anonymous caller can read.
+create or replace function assign_registration_waitlist()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_closed boolean;
+  v_max integer;
+  v_active integer;
+begin
+  if new.status not in ('pending', 'waitlisted') then
+    return new;
+  end if;
+
+  select registration_closed, max_slots into v_closed, v_max from categories where id = new.category_id;
+
+  if coalesce(v_closed, false) then
+    new.status := 'waitlisted';
+    return new;
+  end if;
+
+  if v_max is not null then
+    select count(*) into v_active
+    from registrations
+    where category_id = new.category_id and status in ('pending', 'approved');
+    if v_active >= v_max then
+      new.status := 'waitlisted';
+      return new;
+    end if;
+  end if;
+
+  new.status := 'pending';
+  return new;
+end;
+$$;
+
+drop trigger if exists registrations_assign_waitlist on registrations;
+create trigger registrations_assign_waitlist
+  before insert on registrations
+  for each row execute function assign_registration_waitlist();
 
 -- Public (anonymous) event-day check-in. RLS is row-level only — without
 -- narrowing anon's UPDATE grant down to just these two columns first, this

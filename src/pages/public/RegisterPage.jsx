@@ -4,11 +4,15 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Id
 import {
   getEventMediaUrl,
   getPublicEventRoster,
+  listCategories,
+  listCategoryCounts,
   noteRosterChanged,
   submitRegistration,
   uploadRegistrationFile,
   loadPublicEventBundle,
 } from '../../data/eventsApi';
+import { waitlistReason } from '../../utils/waitlist';
+import RegistrationStatusBadge from '../../components/player/RegistrationStatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import FormField, { inputClass } from '../../components/ui/FormField';
@@ -53,12 +57,13 @@ export default function RegisterPage() {
 
   const [event, setEvent] = useState(undefined);
   const [categories, setCategories] = useState([]);
+  const [counts, setCounts] = useState([]);
   const [fields, setFields] = useState([]);
   // Arriving with ?category=X (from the division modal's "Register for this
   // division" button) means the category choice is already made — skip the
   // redundant re-pick and land straight on the form. A bare /register link
   // (no category param) still starts at the category-picker step.
-  const [step, setStep] = useState(searchParams.get('category') ? 1 : 0);
+  const [rawStep, setStep] = useState(searchParams.get('category') ? 1 : 0);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -92,6 +97,15 @@ export default function RegisterPage() {
         setEvent(ev);
         setCategories(cats);
         setFields(flds);
+        // Fresh from the database, not the CDN-cached bundle (which can lag a
+        // few minutes), so a just-closed or just-filled category shows as
+        // waiting list. The database trigger has the final say either way.
+        Promise.all([listCategories(ev.id), listCategoryCounts(ev.id)])
+          .then(([freshCats, freshCounts]) => {
+            setCategories(freshCats);
+            setCounts(freshCounts);
+          })
+          .catch(() => {});
       })
       .catch(() => setEvent(null));
   }, [slug, token]);
@@ -107,14 +121,23 @@ export default function RegisterPage() {
     setDuplicateError(null);
   }, [player1Name, player2Name, categoryId]);
 
+  const activeCountFor = (catId) => counts.find((c) => c.category_id === catId)?.active_count || 0;
+  const selectedCategory = categories.find((c) => c.id === categoryId);
+  // Waiting-list sign-ups give their details but don't pay — the organizer
+  // collects payment directly if a spot opens up.
+  const isWaitlist = Boolean(waitlistReason(selectedCategory, activeCountFor(categoryId)));
+
   const steps = useMemo(() => {
     const s = ['Category', 'Your details'];
     if (fields.length > 0) s.push('More info');
-    if (event?.payment_qr_path) s.push('Payment');
+    if (event?.payment_qr_path && !isWaitlist) s.push('Payment');
     return s;
-  }, [fields.length, event]);
+  }, [fields.length, event, isWaitlist]);
 
-  const selectedCategory = categories.find((c) => c.id === categoryId);
+  // Switching to a waiting-list category drops the Payment step; never let
+  // the index point past the end.
+  const step = Math.min(rawStep, steps.length - 1);
+
   const isDoubles = /doubles/i.test(selectedCategory?.match_type || '');
   const profileRequired = Boolean(event?.require_social_profile);
 
@@ -215,7 +238,7 @@ export default function RegisterPage() {
         player_id: isPlayer ? user.id : null,
         photo_path: player1PhotoPath,
         player2_photo_path: isDoubles ? player2PhotoPath : null,
-        payment_proof_path: paymentProofPath,
+        payment_proof_path: isWaitlist ? null : paymentProofPath,
       });
       noteRosterChanged(event.id);
       setSubmitted(true);
@@ -236,7 +259,7 @@ export default function RegisterPage() {
   // so it can never see who was denied (that shouldn't block a retry).
   const handleNext = async () => {
     if (steps[step] !== 'Your details') {
-      setStep((s) => s + 1);
+      setStep(step + 1);
       return;
     }
     setDuplicateError(null);
@@ -263,7 +286,7 @@ export default function RegisterPage() {
     } finally {
       setCheckingDuplicate(false);
     }
-    setStep((s) => s + 1);
+    setStep(step + 1);
   };
 
   if (event === undefined) {
@@ -305,14 +328,20 @@ export default function RegisterPage() {
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
             <CheckCircle2 size={24} />
           </span>
-          <h1 className="mt-4 font-display text-xl font-bold text-ink-900">You're registered!</h1>
+          <h1 className="mt-4 font-display text-xl font-bold text-ink-900">{isWaitlist ? "You're on the waiting list" : "You're registered!"}</h1>
           <p className="mt-2 text-sm text-ink-600">
             {player1Name}
-            {isDoubles && player2Name ? ` & ${player2Name}` : ''}, your registration for <strong>{selectedCategory?.name}</strong> in {event.name} has
-            been submitted.
+            {isDoubles && player2Name ? ` & ${player2Name}` : ''}, your {isWaitlist ? 'waiting-list entry' : 'registration'} for{' '}
+            <strong>{selectedCategory?.name}</strong> in {event.name} has been submitted.
           </p>
-          <span className="mt-3 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">Status: Pending</span>
-          <p className="mt-3 text-xs text-ink-400">The organizer will review your registration and confirm your spot.</p>
+          <div className="mt-3 flex items-center justify-center gap-1.5 text-xs font-bold text-ink-500">
+            Status: <RegistrationStatusBadge status={isWaitlist ? 'waitlisted' : 'pending'} />
+          </div>
+          <p className="mt-3 text-xs text-ink-400">
+            {isWaitlist
+              ? 'No payment needed now. The organizer will contact you if a spot opens up.'
+              : 'The organizer will review your registration and confirm your spot.'}
+          </p>
           <Link to={linkBase} className="mt-5 inline-block text-sm font-semibold text-brand-600">
             ← Back to event page
           </Link>
@@ -343,6 +372,7 @@ export default function RegisterPage() {
             <div className="flex flex-col gap-2">
               {categories.map((cat) => {
                 const selected = categoryId === cat.id;
+                const catWaitlist = waitlistReason(cat, activeCountFor(cat.id));
                 return (
                   <div
                     key={cat.id}
@@ -351,11 +381,24 @@ export default function RegisterPage() {
                     }`}
                   >
                     <button type="button" onClick={() => setCategoryId(cat.id)} className="flex w-full items-center gap-3 p-3 text-left text-sm">
-                      {cat.image_path && <img src={getEventMediaUrl(cat.image_path)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />}
+                      {cat.image_path && (
+                        <img
+                          src={getEventMediaUrl(cat.image_path)}
+                          alt=""
+                          className={`h-10 w-10 shrink-0 rounded-lg object-cover ${catWaitlist && !selected ? 'opacity-55 grayscale' : ''}`}
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
-                        <div className="truncate font-semibold text-ink-900">{cat.name}</div>
-                        <div className="text-xs text-ink-500">
-                          {cat.match_type} &middot; {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
+                        <div className="flex items-center gap-1.5">
+                          <span className={`truncate font-semibold text-ink-900 ${catWaitlist && !selected ? 'opacity-55' : ''}`}>{cat.name}</span>
+                          {catWaitlist && (
+                            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              {catWaitlist === 'closed' ? 'Closed · waiting list' : 'Full · waiting list'}
+                            </span>
+                          )}
+                        </div>
+                        <div className={`text-xs text-ink-500 ${catWaitlist && !selected ? 'opacity-55' : ''}`}>
+                          {cat.match_type} &middot; {catWaitlist ? 'No payment for the waiting list' : cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
                         </div>
                       </div>
                       <ChevronDown size={16} className={`shrink-0 text-ink-400 transition-transform ${selected ? 'rotate-180' : ''}`} />
@@ -387,6 +430,13 @@ export default function RegisterPage() {
 
           {currentLabel === 'Your details' && (
             <div className="flex flex-col gap-4">
+              {isWaitlist && (
+                <div className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-800">
+                  <span className="font-bold">You&apos;re joining the waiting list for {selectedCategory?.name}.</span> Registration for this division is{' '}
+                  {selectedCategory?.registration_closed ? 'closed' : 'full'}. Just fill in your details — no payment needed now. The organizer will
+                  contact you if a spot opens up.
+                </div>
+              )}
               {isDoubles && (
                 <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-3.5 py-2.5 text-xs font-semibold text-brand-700">
                   <Users size={14} /> {selectedCategory?.match_type} — enter both players on the team.
@@ -541,7 +591,7 @@ export default function RegisterPage() {
 
           <div className="mt-6 flex items-center justify-between">
             <button
-              onClick={() => setStep((s) => Math.max(0, s - 1))}
+              onClick={() => setStep(Math.max(0, step - 1))}
               disabled={step === 0}
               className="flex items-center gap-1 rounded-full px-3 py-2 text-xs font-bold text-ink-500 disabled:opacity-0"
             >
@@ -561,7 +611,7 @@ export default function RegisterPage() {
                 disabled={submitting || !canProceedFromStep(step)}
                 className="flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
               >
-                {submitting ? 'Submitting…' : 'Submit registration'}
+                {submitting ? 'Submitting…' : isWaitlist ? 'Join waiting list' : 'Submit registration'}
               </button>
             )}
           </div>

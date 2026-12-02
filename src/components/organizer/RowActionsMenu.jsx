@@ -1,0 +1,92 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { MoreHorizontal } from 'lucide-react';
+
+// The row's "⋯" overflow menu. Portaled with fixed positioning because the
+// registration cards clip their content (overflow-hidden), and it scales in
+// from the corner nearest its trigger.
+// items: [{ label, icon, onClick, danger?, disabledReason?, divider? }]
+export default function RowActionsMenu({ items, label = 'More actions' }) {
+  const [pos, setPos] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const close = () => setPos(null);
+
+  const toggle = () => {
+    if (pos) return close();
+    const rect = triggerRef.current.getBoundingClientRect();
+    const menuHeight = 44 * items.length + 16;
+    const openUp = rect.bottom + menuHeight > window.innerHeight - 8;
+    setPos({
+      right: Math.max(8, window.innerWidth - rect.right),
+      top: openUp ? undefined : rect.bottom + 6,
+      bottom: openUp ? window.innerHeight - rect.top + 6 : undefined,
+      origin: openUp ? 'bottom right' : 'top right',
+    });
+  };
+
+  useEffect(() => {
+    if (!pos) return;
+    const onDown = (e) => {
+      if (!menuRef.current?.contains(e.target) && !triggerRef.current?.contains(e.target)) close();
+    };
+    const onKey = (e) => e.key === 'Escape' && close();
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [pos]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        onClick={toggle}
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(pos)}
+        className={`press-scale flex h-9 w-9 items-center justify-center rounded-full text-ink-500 transition-colors ${pos ? 'bg-ink-100' : 'hover:bg-ink-100'}`}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            className="animate-popover-in fixed z-[8000] w-52 rounded-xl border border-ink-100 bg-white p-1 shadow-xl"
+            style={{ top: pos.top, bottom: pos.bottom, right: pos.right, transformOrigin: pos.origin }}
+          >
+            {items.map((item) => (
+              <div key={item.label}>
+                {item.divider && <div className="my-1 border-t border-ink-100" />}
+                <button
+                  role="menuitem"
+                  disabled={Boolean(item.disabledReason)}
+                  title={item.disabledReason || undefined}
+                  onClick={() => {
+                    close();
+                    item.onClick();
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    item.danger ? 'text-rose-600 hover:bg-rose-50' : 'text-ink-700 hover:bg-ink-50'
+                  }`}
+                >
+                  <item.icon size={15} className="shrink-0" /> {item.label}
+                </button>
+              </div>
+            ))}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}

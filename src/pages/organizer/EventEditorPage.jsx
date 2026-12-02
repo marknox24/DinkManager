@@ -294,6 +294,7 @@ export default function EventEditorPage() {
         fee_amount: cat.fee_amount,
         fee_currency: cat.fee_currency,
         max_slots: cat.max_slots,
+        ...('registration_closed' in cat ? { registration_closed: !!cat.registration_closed } : {}),
         prize_champion: cat.prize_champion,
         prize_runner_up: cat.prize_runner_up,
         prize_second_runner_up: cat.prize_second_runner_up,
