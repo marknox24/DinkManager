@@ -1,19 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Check, ClipboardCheck, Loader2 } from 'lucide-react';
+import { Check, ClipboardCheck, Loader2, StickyNote } from 'lucide-react';
 import Modal from '../ui/Modal';
 import RegistrationStatusBadge from '../player/RegistrationStatusBadge';
 import { ProfileRow } from './ProfileRow';
+import RegistrationNotesPanel from './RegistrationNotesPanel';
 import { getRegistrationFileUrl } from '../../data/eventsApi';
 import { registrationProfiles } from '../../utils/socialProfile';
 import { reviewTabs } from '../../utils/registrationReview';
 
 // Everything an organizer checks before deciding, in one place: ID photo(s),
-// payment proof and profile links, with Approve / Deny right there. Files are
-// shown as <img> from a signed URL rather than opened directly — Storage's
-// Content-Disposition made browsers download them instead.
-export default function RegistrationReviewModal({ registration: r, categoryName, onApprove, onDeny, denyBlockedReason, onClose }) {
-  const tabs = reviewTabs(r);
-  const [activeId, setActiveId] = useState(tabs[0]?.id);
+// payment proof, profile links and private notes, with Approve / Deny right
+// there. Files are shown as <img> from a signed URL rather than opened
+// directly — Storage's Content-Disposition made browsers download them.
+// notes: { list, onAdd, onDelete, canDelete } — adds the Notes tab.
+export default function RegistrationReviewModal({ registration: r, categoryName, onApprove, onDeny, denyBlockedReason, notes, initialTab, onClose }) {
+  const tabs = [
+    ...reviewTabs(r),
+    ...(notes ? [{ id: 'notes', label: notes.list.length ? `Notes (${notes.list.length})` : 'Notes', icon: StickyNote }] : []),
+  ];
+  const [activeId, setActiveId] = useState(initialTab || tabs[0]?.id);
   const [urls, setUrls] = useState({});
   const [failed, setFailed] = useState({});
   const active = tabs.find((t) => t.id === activeId) || tabs[0];
@@ -38,7 +43,13 @@ export default function RegistrationReviewModal({ registration: r, categoryName,
   const names = `${r.player_name}${r.player2_name ? ` & ${r.player2_name}` : ''}`;
 
   return (
-    <Modal open onClose={onClose} title="Review registration" icon={ClipboardCheck} maxWidth="max-w-xl">
+    <Modal
+      open
+      onClose={onClose}
+      title={tabs.length === 1 && tabs[0].id === 'notes' ? 'Notes' : 'Review registration'}
+      icon={tabs.length === 1 && tabs[0].id === 'notes' ? StickyNote : ClipboardCheck}
+      maxWidth="max-w-xl"
+    >
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
@@ -66,7 +77,7 @@ export default function RegistrationReviewModal({ registration: r, categoryName,
           </div>
         )}
 
-        <div className="min-h-[14rem]">
+        <div className={active?.id === 'notes' ? '' : 'min-h-[14rem]'}>
           {!active && <p className="py-10 text-center text-sm text-ink-400">Nothing attached to this registration.</p>}
           {active?.file &&
             (urls[active.file] ? (
@@ -91,6 +102,15 @@ export default function RegistrationReviewModal({ registration: r, categoryName,
               ))}
               <p className="text-[11px] text-ink-400">Players were asked to keep these profiles public. A private profile may only show a name and photo.</p>
             </div>
+          )}
+          {active?.id === 'notes' && (
+            <RegistrationNotesPanel
+              notes={notes.list}
+              onAdd={notes.onAdd}
+              onDelete={notes.onDelete}
+              canDelete={notes.canDelete}
+              autoFocus={initialTab === 'notes'}
+            />
           )}
         </div>
 

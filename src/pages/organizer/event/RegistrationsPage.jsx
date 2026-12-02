@@ -14,6 +14,7 @@ import {
   QrCode,
   Search,
   Shuffle,
+  StickyNote,
   Trash2,
   UserPlus,
   X,
@@ -31,6 +32,8 @@ import {
 } from '../../../data/eventsApi';
 import { getBracketAssignmentsForEvent } from '../../../data/bracketsApi';
 import { listTransfersSafe } from '../../../data/transfersApi';
+import { addRegistrationNote, deleteRegistrationNote, listRegistrationNotesSafe } from '../../../data/notesApi';
+import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { useEventAccess } from '../../../context/EventAccessContext';
@@ -105,6 +108,7 @@ function CategorySection({
   onApprove,
   onDeny,
   onReview,
+  notesByReg,
   onEdit,
   onRemove,
   transfersByReg,
@@ -223,7 +227,9 @@ function CategorySection({
                     );
                     const inBracket = bracketAssignments[r.id] ? 'Already placed in a bracket — remove them from the bracket first' : null;
                     const summary = reviewSummary(r);
+                    const regNotes = notesByReg[r.id] || [];
                     const menuItems = [
+                      { label: regNotes.length ? `Notes (${regNotes.length})` : 'Add note', icon: StickyNote, onClick: () => onReview(r, 'notes') },
                       { label: 'Edit details', icon: Pencil, onClick: () => onEdit(r) },
                       ...(onTransfer && r.status === 'approved' ? [{ label: 'Transfer category', icon: ArrowLeftRight, onClick: () => onTransfer(r) }] : []),
                       { label: 'Remove', icon: Trash2, onClick: () => onRemove(r), danger: true, divider: true, disabledReason: inBracket },
@@ -275,6 +281,18 @@ function CategorySection({
                           )}
                           {r.address && <div className="text-xs text-ink-400">{r.address}</div>}
                           {r.club_name && <div className="text-xs text-ink-500 2xl:hidden">{r.club_name}</div>}
+                          {regNotes.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onReview(r, 'notes')}
+                              title={`${regNotes[0].author_name || 'Staff'}: ${regNotes[0].body}`}
+                              className="mt-1.5 flex max-w-full items-start gap-1.5 rounded-lg bg-amber-50 px-2 py-1 text-left text-xs text-amber-900 ring-1 ring-amber-200 transition-colors hover:bg-amber-100"
+                            >
+                              <StickyNote size={12} className="mt-0.5 shrink-0 text-amber-600" />
+                              <span className="line-clamp-2 min-w-0 break-words">{regNotes[0].body}</span>
+                              {regNotes.length > 1 && <span className="shrink-0 font-bold text-amber-700">+{regNotes.length - 1}</span>}
+                            </button>
+                          )}
                           <div className="sm:hidden">
                             <div className="mt-2">{status}</div>
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">{actions}</div>
@@ -304,6 +322,7 @@ export default function RegistrationsPage() {
   const { pushToast } = useToast();
   const confirm = useConfirm();
   const { event, isOwner, can } = useEventAccess();
+  const { user } = useAuth();
   const { reconnectToken } = useOfflineSync();
   const blockIfOffline = useOnlineOnlyGuard();
 
@@ -317,7 +336,8 @@ export default function RegistrationsPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
-  const [reviewing, setReviewing] = useState(null);
+  const [reviewing, setReviewing] = useState(null); // { id, tab }
+  const [notesByReg, setNotesByReg] = useState({});
   const [collapsedCategoryIds, setCollapsedCategoryIds] = useState(() => new Set());
   const [statusFilter, setStatusFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -354,8 +374,13 @@ export default function RegistrationsPage() {
       try {
         const act = await listActivity(eventId);
         setActivity(act);
-        const [assignments, transfers] = await Promise.all([getBracketAssignmentsForEvent((cats || []).map((c) => c.id)), listTransfersSafe(eventId)]);
+        const [assignments, transfers, notes] = await Promise.all([
+          getBracketAssignmentsForEvent((cats || []).map((c) => c.id)),
+          listTransfersSafe(eventId),
+          listRegistrationNotesSafe(eventId),
+        ]);
         setBracketAssignments(assignments);
+        setNotesByReg(notes);
         // Newest first, so the first one seen per registration is current.
         const byReg = {};
         transfers.forEach((t) => {
@@ -436,6 +461,33 @@ export default function RegistrationsPage() {
 
   // Changing a category needs Edit event (categories_update_owner), so staff
   // with only Registrations don't get a toggle the database would refuse.
+  // Notes stay editable after the event is finished (a refund or a late
+  // balance still gets written down); only being online is required.
+  const addNote = async (reg, body) => {
+    if (blockIfOffline()) throw new Error('offline');
+    try {
+      const note = await addRegistrationNote(reg.id, body);
+      setNotesByReg((prev) => ({ ...prev, [reg.id]: [note, ...(prev[reg.id] || [])] }));
+    } catch (e) {
+      pushToast(e.message, 'error');
+      throw e;
+    }
+  };
+
+  const removeNote = async (note) => {
+    if (blockIfOffline()) return;
+    const ok = await confirm({ title: 'Delete this note?', message: `“${note.body.slice(0, 120)}${note.body.length > 120 ? '…' : ''}”`, confirmLabel: 'Delete note' });
+    if (!ok) return;
+    try {
+      await deleteRegistrationNote(note.id);
+      setNotesByReg((prev) => ({ ...prev, [note.registration_id]: (prev[note.registration_id] || []).filter((n) => n.id !== note.id) }));
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
+  const reviewingReg = reviewing ? registrations.find((r) => r.id === reviewing.id) : null;
+
   const canToggleRegistration = (isOwner || can('edit_event')) && !isLocked;
   const toggleRegistrationClosed = async (cat) => {
     if (blockIfLocked() || blockIfOffline()) return;
@@ -694,7 +746,8 @@ export default function RegistrationsPage() {
                     bracketAssignments={bracketAssignments}
                     onApprove={(r) => setStatus(r, 'approved')}
                     onDeny={(r) => setStatus(r, 'denied')}
-                    onReview={setReviewing}
+                    onReview={(r, tab) => setReviewing({ id: r.id, tab })}
+                    notesByReg={notesByReg}
                     onEdit={setEditingReg}
                     onRemove={removeRegistration}
                     transfersByReg={transfersByReg}
@@ -772,13 +825,21 @@ export default function RegistrationsPage() {
         </Suspense>
       )}
 
-      {reviewing && (
+      {reviewingReg && (
         <RegistrationReviewModal
-          registration={reviewing}
-          categoryName={categories.find((c) => c.id === reviewing.category_id)?.name}
-          onApprove={reviewing.status !== 'approved' ? (r) => setStatus(r, 'approved') : null}
-          onDeny={reviewing.status !== 'denied' ? (r) => setStatus(r, 'denied') : null}
-          denyBlockedReason={bracketAssignments[reviewing.id] ? 'Already placed in a bracket — remove them from the bracket first' : null}
+          key={`${reviewingReg.id}-${reviewing.tab || ''}`}
+          registration={reviewingReg}
+          categoryName={categories.find((c) => c.id === reviewingReg.category_id)?.name}
+          onApprove={reviewingReg.status !== 'approved' ? (r) => setStatus(r, 'approved') : null}
+          onDeny={reviewingReg.status !== 'denied' ? (r) => setStatus(r, 'denied') : null}
+          denyBlockedReason={bracketAssignments[reviewingReg.id] ? 'Already placed in a bracket — remove them from the bracket first' : null}
+          notes={{
+            list: notesByReg[reviewingReg.id] || [],
+            onAdd: (body) => addNote(reviewingReg, body),
+            onDelete: removeNote,
+            canDelete: (n) => isOwner || n.author_id === user?.id,
+          }}
+          initialTab={reviewing.tab}
           onClose={() => setReviewing(null)}
         />
       )}
