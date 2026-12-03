@@ -3,7 +3,7 @@ import { ChevronDown, ImagePlus, ShieldCheck, Trash2, Trophy } from 'lucide-reac
 import { CURRENCIES, MATCH_FORMATS, MATCH_TYPES } from '../../data/constants';
 import { getEventMediaUrl, uploadEventMedia } from '../../data/eventsApi';
 import { PLAYOFF_STAGES, deriveLadderFromPlan } from '../../data/playoffApi';
-import { semifinalPairing, usesPointsSeeding } from '../../utils/playoffLadder';
+import { PPL_LABEL, isPplPlan, semifinalPairing, usesPointsSeeding } from '../../utils/playoffLadder';
 import { useToast } from '../../context/ToastContext';
 import FormField, { inputClass, textareaClass } from '../ui/FormField';
 import Select from '../ui/Select';
@@ -40,6 +40,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
     const ladder = deriveLadderFromPlan(local);
     if (!ladder.valid) return 'Invalid setup';
     const stages = ladder.levels.map((l) => PLAYOFF_STAGES[l.kind].short).join(' → ');
+    if (isPplPlan(local)) return `${PPL_LABEL} · ${local.playoff_pool_count} groups · ${stages}`;
     return usesPointsSeeding(local, ladder) ? `${stages} · SF by points (${semifinalPairing(local).label})` : stages;
   })();
 

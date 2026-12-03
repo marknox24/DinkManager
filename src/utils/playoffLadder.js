@@ -53,7 +53,8 @@ export function matchLevelLabel(match) {
 // first-round stage this ladder supports (see STAGE_BY_MATCH_COUNT), and a
 // team count that can't halve down to a Final comes back invalid too, each
 // with a concrete message rather than silently producing an unsupported stage.
-export function deriveLadder({ poolCount, poolPairs, advancePerPool, thirdPlace }) {
+export function deriveLadder({ poolCount, poolPairs, advancePerPool, thirdPlace, preset = null }) {
+  if (preset === PPL_PRESET) return pplLadder(poolCount, thirdPlace);
   // A single, self-contained pool seeds its own top-N into the bracket —
   // no crossover partner needed. Capped at top-4/semifinal (not extended to
   // an 8-team quarterfinal bracket) to match the same "out of scope for v1"
@@ -125,7 +126,35 @@ export function deriveLadderFromPlan(plan) {
     poolPairs: plan.playoff_pool_pairs,
     advancePerPool: plan.playoff_advance_per_pool,
     thirdPlace: plan.playoff_third_place,
+    ...(plan.playoff_preset ? { preset: plan.playoff_preset } : {}),
   });
+}
+
+// ---------------------------------------------------------------------------
+// "PPL 3 BRACKETS RR" PRESET
+// ---------------------------------------------------------------------------
+// A fixed layout rather than pool pairs. 3 groups: the top 2 of each are
+// seeded 1-6 across groups; seeds 3-6 play the quarterfinals while seeds 1
+// and 2 wait in the semifinals. 6 groups: the top 2 of each plus the best
+// four 3rd-place teams play a Round of 16. The fixtures themselves live in
+// utils/pplPreset.js; this is only the ladder shape every screen derives.
+export const PPL_PRESET = 'ppl_rr';
+export const PPL_LABEL = 'PPL 3 brackets RR';
+export const PPL_POOL_COUNTS = [3, 6];
+
+export function isPplPlan(plan) {
+  return plan?.playoff_preset === PPL_PRESET;
+}
+
+export function pplLadder(poolCount, thirdPlace) {
+  const level = (kind, matchCount) => ({ kind, label: PLAYOFF_STAGES[kind].label, matchCount });
+  let levels;
+  if (poolCount === 3) levels = [level('quarterfinal', 2), level('semifinal', 2)];
+  else if (poolCount === 6) levels = [level('round_of_16', 8), level('quarterfinal', 4), level('semifinal', 2)];
+  else return { valid: false, error: `${PPL_LABEL} needs 3 or 6 groups.`, levels: [] };
+  if (thirdPlace) levels.push(level('third_place', 1));
+  levels.push(level('final', 1));
+  return { valid: true, error: null, levels };
 }
 
 // The `ladder` buildTimetable and buildBracketTreesForCategory expect on a
@@ -222,7 +251,8 @@ export function semifinalOpensKnockout(ladder) {
 }
 
 export function usesPointsSeeding(category, ladder) {
-  return category.playoff_semifinal_seeding === 'points' && hasSemifinal(ladder);
+  // The PPL preset's semifinals are fixed by its layout.
+  return !isPplPlan(category) && category.playoff_semifinal_seeding === 'points' && hasSemifinal(ladder);
 }
 
 export function semifinalPairing(category) {
@@ -241,6 +271,7 @@ export function crossoverOption(poolCount, opensKnockout) {
 // where they get generated.
 export function semifinalSetupSummary(category, ladder) {
   if (!hasSemifinal(ladder)) return '';
+  if (isPplPlan(category)) return category.playoff_pool_count === 3 ? 'Seed 1 v QF2 winner · Seed 2 v QF1 winner' : 'Bracket order';
   if (usesPointsSeeding(category, ladder)) {
     const metric = POINTS_METRICS[category.playoff_points_metric] || POINTS_METRICS.total;
     return `Points system · ${semifinalPairing(category).label} · ${metric.short}`;
@@ -328,6 +359,59 @@ export function seedSemifinals(teams, plan, seedOrder) {
   return semifinalPairing(plan).matches.map(([a, b]) => [seeds[a - 1], seeds[b - 1]]);
 }
 
+// ---------------------------------------------------------------------------
+// SEMIFINAL CROSSOVER
+// ---------------------------------------------------------------------------
+// With "Bracket order" chosen, the organizer may pick which teams reaching
+// the semifinals meet, the way they pick pool pairs. Only for a ladder whose
+// semifinals follow an earlier round (when the semifinals open the knockout,
+// the pool crossover already decides them). An entrant is the winner of an
+// earlier match ('QF2') or, with PPL 3 brackets RR, a seed waiting with a bye
+// ('S1'). Saved as [[a, b], [c, d]] in categories.playoff_semifinal_pairs:
+// SF1 is a v b, SF2 is c v d. Null or stale means the default.
+
+// The four semifinal entrants in default order, or null when the setting
+// doesn't apply.
+export function semifinalEntrants(plan, ladder) {
+  if (!hasSemifinal(ladder) || semifinalOpensKnockout(ladder)) return null;
+  if (isPplPlan(plan) && plan.playoff_pool_count === 3) return ['S1', 'QF2', 'S2', 'QF1'];
+  const prior = priorStageOf('semifinal', new Set(ladder.levels.map((l) => l.kind)));
+  return [1, 2, 3, 4].map((n) => stageMatchCode(prior, n));
+}
+
+export function defaultSemifinalPairs(entrants) {
+  return entrants ? [entrants.slice(0, 2), entrants.slice(2, 4)] : null;
+}
+
+export function isValidSemifinalPairs(pairs, entrants) {
+  if (!entrants || !Array.isArray(pairs) || pairs.length !== 2 || !pairs.every((p) => Array.isArray(p) && p.length === 2)) return false;
+  const flat = pairs.flat();
+  return new Set(flat).size === 4 && flat.every((e) => entrants.includes(e));
+}
+
+// The semifinal pairs in force: the saved ones when they still fit this
+// ladder, otherwise bracket order.
+export function semifinalPairs(plan, ladder) {
+  const entrants = semifinalEntrants(plan, ladder);
+  if (!entrants) return null;
+  return isValidSemifinalPairs(plan.playoff_semifinal_pairs, entrants) ? plan.playoff_semifinal_pairs : defaultSemifinalPairs(entrants);
+}
+
+export function isDefaultSemifinalPairs(pairs, entrants) {
+  const d = defaultSemifinalPairs(entrants);
+  return Boolean(d) && JSON.stringify(pairs) === JSON.stringify(d);
+}
+
+// "Seed 1" or "Winner of QF2".
+export function semifinalEntrantLabel(entrant) {
+  return entrant.startsWith('S') && !entrant.startsWith('SF') ? `Seed ${entrant.slice(1)}` : `Winner of ${entrant}`;
+}
+
+// Where an entrant's team comes from, in the shape generation reads.
+export function semifinalEntrantSource(entrant) {
+  return entrant.startsWith('S') && !entrant.startsWith('SF') ? { seed: entrant } : { winnerOf: entrant };
+}
+
 // The plan with the semifinal setup an organizer confirmed when generating
 // ({ seeding, pairing, metric }) in place of the saved one. It applies to that
 // one generation only and is never written back to the category.
@@ -338,5 +422,6 @@ export function withSemifinalSetup(plan, semifinal) {
     playoff_semifinal_seeding: semifinal.seeding === 'points' ? 'points' : 'crossover',
     playoff_semifinal_pairing: Object.hasOwn(SEMIFINAL_PAIRINGS, semifinal.pairing) ? semifinal.pairing : '1v4',
     playoff_points_metric: semifinal.metric === 'average' ? 'average' : 'total',
+    ...(semifinal.pairs ? { playoff_semifinal_pairs: semifinal.pairs } : {}),
   };
 }

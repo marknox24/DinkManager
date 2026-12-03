@@ -1,6 +1,60 @@
 import Select from '../ui/Select';
 import FormField, { inputClass } from '../ui/FormField';
-import { POINTS_METRICS, SEMIFINAL_PAIRINGS, crossoverOption } from '../../utils/playoffLadder';
+import { POINTS_METRICS, SEMIFINAL_PAIRINGS, crossoverOption, semifinalEntrantLabel } from '../../utils/playoffLadder';
+import { teamLabel } from '../../utils/match';
+
+// Same colors as the pool crossover rows, so the two read as one idea.
+const PAIR_COLORS = ['border-brand-300 bg-brand-50/60 text-brand-700', 'border-sky-300 bg-sky-50/60 text-sky-700'];
+
+// Which semifinal entrants meet: one row per semifinal, the first entrant
+// fixed and its opponent picked, like the pool crossover. Picking a team
+// already placed elsewhere swaps the two, so each one appears exactly once.
+// `names` ({ QF1: team, S1: team }) shows who an entrant is once known.
+export function SemifinalCrossoverFields({ pairs, onChange, names = {} }) {
+  const entrants = pairs.flat();
+  const shortLabel = (e) => (e.startsWith('S') && !e.startsWith('SF') ? `Seed ${e.slice(1)}` : `W ${e}`);
+  const optionLabel = (e) => `${semifinalEntrantLabel(e)}${names[e] ? ` · ${teamLabel(names[e])}` : ''}`;
+  const setOpponent = (row, entrant) => {
+    const next = pairs.map((p) => [...p]);
+    const current = next[row][1];
+    for (const p of next) {
+      const at = p.indexOf(entrant);
+      if (at !== -1) p[at] = current;
+    }
+    next[row][1] = entrant;
+    onChange(next);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      {pairs.map(([a, b], row) => (
+        <div key={row} className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2 ${PAIR_COLORS[row]}`}>
+          <span className="shrink-0 text-[11px] font-extrabold uppercase tracking-wide opacity-70">SF{row + 1}</span>
+          <span className="min-w-0 shrink truncate rounded-full bg-white px-2.5 py-1 text-xs font-extrabold" title={optionLabel(a)}>
+            {shortLabel(a)}
+            {names[a] && <span className="ml-1 font-semibold text-ink-600">{teamLabel(names[a])}</span>}
+          </span>
+          <span className="shrink-0 text-xs font-bold uppercase tracking-wide opacity-70">plays</span>
+          <Select
+            value={b}
+            onChange={(e) => setOpponent(row, e.target.value)}
+            wrapperClassName="ml-auto min-w-0 max-w-[60%]"
+            className="w-full truncate rounded-lg border-0 bg-white/80 py-1.5 pl-2.5 text-xs font-extrabold"
+            dense
+            aria-label={`Semifinal ${row + 1} opponent`}
+          >
+            {entrants
+              .filter((e) => e !== a)
+              .map((e) => (
+                <option key={e} value={e}>
+                  {optionLabel(e)}
+                </option>
+              ))}
+          </Select>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 // The semifinal setup controls, shared by Event Details (PlayoffStagesEditor,
 // set ahead of time) and the Match List's generate popup (SemifinalSetupModal,

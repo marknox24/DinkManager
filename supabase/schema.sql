@@ -511,6 +511,17 @@ alter table categories add column if not exists disqualification_notes text;
 -- Must fall within the event's start_date/end_date range (not enforced in
 -- SQL — Settings only ever offers days inside that range as choices).
 alter table categories add column if not exists scheduled_date date;
+-- Play order (src/utils/bracketSets.js, read by the estimated Match
+-- Schedule in src/utils/timetable.js; nothing is stored on matches).
+-- start_time: the category's first match on its day (null = the event's
+-- daily start time). court_numbers: the courts it uses (null = all).
+-- brackets_at_once: play the pools in sets of this many — A, B, C, then
+-- D, E, F — instead of every pool round by round (null = off).
+alter table categories add column if not exists start_time time;
+alter table categories add column if not exists court_numbers integer[];
+alter table categories add column if not exists brackets_at_once integer;
+alter table categories drop constraint if exists categories_brackets_at_once_check;
+alter table categories add constraint categories_brackets_at_once_check check (brackets_at_once is null or brackets_at_once > 0);
 -- Organizer switch on a category. Closed, new public sign-ups can still come
 -- in but only onto the waiting list (no payment asked) — see
 -- assign_registration_waitlist() further down.
@@ -566,6 +577,23 @@ alter table categories drop constraint if exists categories_playoff_semifinal_pa
 alter table categories add constraint categories_playoff_semifinal_pairing_check check (playoff_semifinal_pairing in ('1v4', '1v2', '1v3'));
 alter table categories drop constraint if exists categories_playoff_points_metric_check;
 alter table categories add constraint categories_playoff_points_metric_check check (playoff_points_metric in ('total', 'average'));
+
+-- "PPL 3 brackets RR": a fixed knockout layout in place of pool pairs. Null
+-- = the pool-crossover plan above. 'ppl_rr' with playoff_pool_count 3: the
+-- top 2 of each group are seeded 1-6 across groups, seeds 3-6 play the
+-- quarterfinals (3 v 5, 4 v 6) and seeds 1-2 wait in the semifinals. With 6:
+-- the top 2 of each group plus the best four 3rd-place teams play a Round of
+-- 16. The fixtures live in src/utils/pplPreset.js.
+alter table categories add column if not exists playoff_preset text;
+alter table categories drop constraint if exists categories_playoff_preset_check;
+alter table categories add constraint categories_playoff_preset_check check (playoff_preset is null or playoff_preset = 'ppl_rr');
+
+-- Semifinal crossover: which teams reaching the semifinals meet, when they
+-- follow an earlier round and use bracket order. [["QF1","QF3"],["QF2","QF4"]]
+-- = SF1 is QF1's winner v QF3's, SF2 QF2's v QF4's; "S1"/"S2" are seeds
+-- waiting with a bye (PPL 3 brackets RR). Null = bracket order. The Match
+-- List can change it for one generation without saving it.
+alter table categories add column if not exists playoff_semifinal_pairs jsonb;
 
 -- ----------------------------------------------------------------------------
 -- BRACKETS, TEAMS & MATCHES  (drawn by the randomizer from approved players)

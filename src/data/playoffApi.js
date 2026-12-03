@@ -30,7 +30,11 @@ import {
   applySeedOrder,
   seedSemifinals,
   withSemifinalSetup,
+  isPplPlan,
+  semifinalEntrantSource,
+  semifinalPairs,
 } from '../utils/playoffLadder';
+import { PPL_GROUP_LETTERS, pplFeeders, pplFirstStage, pplRanksNeeded, rankAcrossGroups, tieMatters, unevenGroups } from '../utils/pplPreset';
 export { PLAYOFF_STAGES, matchLevelLabel, deriveLadder, deriveLadderFromPlan, unpairedPools, expandFirstStageSlots, expandSinglePoolSlots };
 
 function ordinal(n) {
@@ -54,6 +58,10 @@ export function readPlan(category) {
     playoff_semifinal_seeding: category.playoff_semifinal_seeding || 'crossover',
     playoff_semifinal_pairing: category.playoff_semifinal_pairing || '1v4',
     playoff_points_metric: category.playoff_points_metric || 'total',
+    // Only present once the column exists, so saving a plan never sends a
+    // column an older database doesn't have.
+    ...(category.playoff_preset !== undefined ? { playoff_preset: category.playoff_preset || null } : {}),
+    ...(category.playoff_semifinal_pairs !== undefined ? { playoff_semifinal_pairs: category.playoff_semifinal_pairs || null } : {}),
   };
 }
 
@@ -253,6 +261,29 @@ export async function getSemifinalCandidates(categoryId) {
   return loadPointsWinners(priorMatches, poolBrackets);
 }
 
+// Who each semifinal entrant is, once known: { QF1: team, S1: team, ... },
+// for showing names in the semifinal crossover when generating. Entrants
+// whose match isn't decided yet are left out.
+export async function getSemifinalEntrantTeams(categoryId) {
+  const poBracket = await getPlayoffBracket(categoryId);
+  if (!poBracket) return {};
+  const [{ data: matches, error: mErr }, { data: teams, error: tErr }] = await Promise.all([
+    supabase.from('matches').select('*').eq('bracket_id', poBracket.id),
+    supabase.from('teams').select('*').eq('bracket_id', poBracket.id),
+  ]);
+  if (mErr) throw mErr;
+  if (tErr) throw tErr;
+  const byId = new Map(teams.map((t) => [t.id, t]));
+  const result = {};
+  for (const t of teams) if (t.seed_label && /^S\d$/.test(t.seed_label)) result[t.seed_label] = t;
+  for (const m of matches) {
+    if (!m.match_code || !matchIsDecided(m)) continue;
+    const side = winnerSide(m);
+    if (byId.get(side.team)) result[m.match_code] = { ...byId.get(side.team), dead: side.dead };
+  }
+  return result;
+}
+
 // Generates exactly one stage's matches. { replace: true } deletes that
 // stage's still-scheduled rows first (refusing if any are completed/
 // in_progress) before regenerating — used after the plan changes.
@@ -262,6 +293,70 @@ export async function getSemifinalCandidates(categoryId) {
 // generate popup: it overrides the category's saved semifinal setup for this
 // one generation, so someone without permission to edit categories can still
 // generate with the settings they confirmed.
+// Each group of a "PPL 3 brackets RR" category ranked by its own standings
+// (withdrawn teams removed), after checking the drawn groups are exactly the
+// ones the layout reads and no group's cut is tied.
+async function loadPplGroups(plan, poolBrackets, stageLabel) {
+  const poolCount = plan.playoff_pool_count;
+  const letters = PPL_GROUP_LETTERS[poolCount];
+  if (!letters) throw new Error('PPL 3 brackets RR needs 3 or 6 groups.');
+  const drawn = poolBrackets.map((b) => b.letter).sort();
+  if (drawn.join('') !== letters.join('')) {
+    throw new Error(`This setup expects groups ${letters.join(', ')}, but the drawn groups are ${drawn.join(', ') || 'none'}. Redraw ${poolCount} groups or change the playoff setup.`);
+  }
+  const { data: poolRows, error } = await supabase
+    .from('teams')
+    .select('*')
+    .in(
+      'bracket_id',
+      poolBrackets.map((b) => b.id)
+    );
+  if (error) throw error;
+  const needed = pplRanksNeeded(poolCount);
+  const rankedByLetter = new Map();
+  for (const b of poolBrackets) {
+    const groupTeams = poolRows.filter((t) => t.bracket_id === b.id && !t.withdrawn_at);
+    if (groupTeams.length < needed) {
+      throw new Error(`Group ${b.letter} only has ${groupTeams.length} team${groupTeams.length === 1 ? '' : 's'}, fewer than the ${needed} this setup needs.`);
+    }
+    const ranked = rankTeams(groupTeams);
+    for (let rank = 1; rank <= needed; rank++) {
+      if (isTiedAtCut(ranked, rank)) throw new Error(`Group ${b.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${stageLabel}.`);
+    }
+    rankedByLetter.set(b.letter, ranked);
+  }
+  return rankedByLetter;
+}
+
+// What the seeding popup shows before a PPL category's first knockout stage:
+// the teams the organizer may reorder (the six qualifiers with 3 groups, the
+// six 3rd-place teams with 6) ranked by wins, point differential and points
+// scored, with tie groups, plus each group's ranked teams.
+export async function getPplCandidates(categoryId) {
+  const { data: category, error: catErr } = await supabase.from('categories').select('*').eq('id', categoryId).single();
+  if (catErr) throw catErr;
+  const plan = readPlan(category);
+  if (!isPplPlan(plan)) throw new Error('This category does not use PPL 3 brackets RR.');
+  const { data: poolBrackets, error: poolErr } = await supabase.from('brackets').select('id, letter').eq('category_id', categoryId).eq('kind', 'pool');
+  if (poolErr) throw poolErr;
+  const ladder = deriveLadderFromPlan(plan);
+  const rankedByLetter = await loadPplGroups(plan, poolBrackets, ladder.levels[0]?.label || 'the playoffs');
+  const poolCount = plan.playoff_pool_count;
+  const letters = PPL_GROUP_LETTERS[poolCount];
+  const candidates = letters.flatMap((letter) => {
+    const ranks = poolCount === 6 ? [3] : [1, 2];
+    return ranks.map((rank) => ({ ...rankedByLetter.get(letter).find((t) => t.rank === rank), group_letter: letter, group_rank: rank }));
+  });
+  const ranked = rankAcrossGroups(candidates);
+  return {
+    poolCount,
+    ranked,
+    tieMatters: tieMatters(ranked, poolCount),
+    uneven: unevenGroups(rankedByLetter),
+    rankedByLetter,
+  };
+}
+
 export async function generateStageMatches(categoryId, kind, { replace = false, seedOrder = null, semifinal = null } = {}) {
   const { data: category, error: catErr } = await supabase.from('categories').select('*').eq('id', categoryId).single();
   if (catErr) throw catErr;
@@ -315,7 +410,12 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
     let seedEntries;
     let slotLabels;
 
-    if (usesPointsSeeding(plan, ladder) && semifinalOpensKnockout(ladder)) {
+    if (isPplPlan(plan)) {
+      const rankedGroups = await loadPplGroups(plan, poolBrackets, level.label);
+      const stage = pplFirstStage(plan.playoff_pool_count, rankedGroups, seedOrder);
+      seedEntries = stage.seedEntries;
+      slotLabels = stage.fixtures.map(([a, b]) => ({ a, b }));
+    } else if (usesPointsSeeding(plan, ladder) && semifinalOpensKnockout(ladder)) {
       const qualifiers = await loadPointsQualifiers(plan, poolBrackets, level);
       const seeds = applySeedOrder(qualifiers, plan.playoff_points_metric, seedOrder);
       seedEntries = seeds.map((source, i) => ({ seedLabel: `S${i + 1}`, source }));
@@ -423,7 +523,31 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
     const priorMatches = await loadDecidedStage(poBracket, prior, priorLevel);
     const pairOf = (sideA, sideB) => ({ a: sideA.team, b: sideB.team, deadA: sideA.dead, deadB: sideB.dead });
 
-    if (kind === 'semifinal' && usesPointsSeeding(plan, ladder)) {
+    // Semifinals in bracket order follow the organizer's semifinal crossover
+    // (bracket order unless they changed it); PPL stages follow its layout.
+    const sfPairs = kind === 'semifinal' && !usesPointsSeeding(plan, ladder) ? semifinalPairs(plan, ladder) : null;
+    const feeders = sfPairs
+      ? sfPairs.map(([a, b]) => [semifinalEntrantSource(a), semifinalEntrantSource(b)])
+      : isPplPlan(plan)
+        ? pplFeeders(kind, plan.playoff_pool_count)
+        : null;
+    if (feeders) {
+      // The layout says which match (or waiting seed) feeds each side.
+      const byCode = new Map(priorMatches.map((m) => [m.match_code, m]));
+      const { data: seedRows, error: seedErr } = await supabase.from('teams').select('id, seed_label').eq('bracket_id', poBracket.id);
+      if (seedErr) throw seedErr;
+      const sideOf = (source) => {
+        if (source.seed) {
+          const seedTeam = seedRows.find((t) => t.seed_label === source.seed);
+          if (!seedTeam) throw new Error(`${source.seed.replace('S', 'Seed ')} is missing from the playoff bracket. Regenerate the first stage.`);
+          return { team: seedTeam.id, dead: false };
+        }
+        const m = byCode.get(source.winnerOf);
+        if (!m) throw new Error(`${source.winnerOf} hasn't been played yet.`);
+        return winnerSide(m);
+      };
+      teamPairs = feeders.map(([a, b]) => pairOf(sideOf(a), sideOf(b)));
+    } else if (kind === 'semifinal' && usesPointsSeeding(plan, ladder)) {
       // Seeded by round-robin point differential, not by bracket position.
       const winners = await loadPointsWinners(priorMatches, poolBrackets);
       teamPairs = seedSemifinals(winners, plan, seedOrder).map(([a, b]) => pairOf({ team: a.poTeamId, dead: a.dead }, { team: b.poTeamId, dead: b.dead }));

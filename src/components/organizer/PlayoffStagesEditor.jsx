@@ -5,8 +5,19 @@ import Switch from '../ui/Switch';
 import Select from '../ui/Select';
 import FormField, { inputClass } from '../ui/FormField';
 import { deriveLadder, expandFirstStageSlots, expandSinglePoolSlots, readPlan, unpairedPools } from '../../data/playoffApi';
-import { POINTS_METRICS, SEMIFINAL_PAIRINGS, hasSemifinal, semifinalOpensKnockout } from '../../utils/playoffLadder';
-import { SemifinalPointsFields, SemifinalSeedingCards } from './SemifinalSetupFields';
+import {
+  POINTS_METRICS,
+  SEMIFINAL_PAIRINGS,
+  defaultSemifinalPairs,
+  hasSemifinal,
+  isDefaultSemifinalPairs,
+  isValidSemifinalPairs,
+  semifinalEntrantLabel,
+  semifinalEntrants,
+  semifinalOpensKnockout,
+} from '../../utils/playoffLadder';
+import { PPL3_QUARTERFINALS, PPL_LABEL, PPL_POOL_COUNTS, PPL_PRESET, pplFeeders, pplRoundOf16, pplSlotLabel } from '../../utils/pplPreset';
+import { SemifinalCrossoverFields, SemifinalPointsFields, SemifinalSeedingCards } from './SemifinalSetupFields';
 
 // Same visual language as RandomizerModal's bracket cards, so a pool looks
 // the same everywhere it shows up in the app.
@@ -66,6 +77,18 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
   const [seeding, setSeeding] = useState(initial.playoff_semifinal_seeding);
   const [pairing, setPairing] = useState(initial.playoff_semifinal_pairing);
   const [metric, setMetric] = useState(initial.playoff_points_metric);
+  const [isPpl, setIsPpl] = useState(initial.playoff_preset === PPL_PRESET);
+  const [semiPairsRaw, setSemiPairs] = useState(initial.playoff_semifinal_pairs || null);
+
+  const choosePreset = (ppl) => {
+    setIsPpl(ppl);
+    if (ppl) {
+      if (!PPL_POOL_COUNTS.includes(poolCount)) setPoolCount(3);
+    } else {
+      // Back to pool pairs: a count they support, with fresh default pairs.
+      handlePoolCountChange(POOL_COUNT_OPTIONS.includes(poolCount) ? poolCount : 4);
+    }
+  };
 
   // Every option POOL_COUNT_OPTIONS offers is already a legal value (1, or
   // even), so there's no clamping/rounding to do here — unlike the old
@@ -89,7 +112,24 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
     });
   };
 
-  const ladder = useMemo(() => deriveLadder({ poolCount, poolPairs: pairs, advancePerPool: advance, thirdPlace }), [poolCount, pairs, advance, thirdPlace]);
+  const ladder = useMemo(
+    () => deriveLadder({ poolCount, poolPairs: pairs, advancePerPool: advance, thirdPlace, preset: isPpl ? PPL_PRESET : null }),
+    [poolCount, pairs, advance, thirdPlace, isPpl]
+  );
+  // The PPL preset's fixtures, as the chips under each level of the preview.
+  const pplChips = useMemo(() => {
+    if (!isPpl) return null;
+    const winnerOrSeed = (src) => (src.seed ? pplSlotLabel(src.seed) : `Winner ${src.winnerOf}`);
+    const chips = {};
+    chips[poolCount === 3 ? 'quarterfinal' : 'round_of_16'] = (poolCount === 3 ? PPL3_QUARTERFINALS : pplRoundOf16()).map(
+      ([a, b]) => `${pplSlotLabel(a)} vs ${pplSlotLabel(b)}`
+    );
+    for (const kind of ['quarterfinal']) {
+      const feeders = pplFeeders(kind, poolCount);
+      if (feeders) chips[kind] = feeders.map(([a, b]) => `${winnerOrSeed(a)} vs ${winnerOrSeed(b)}`);
+    }
+    return chips;
+  }, [isPpl, poolCount]);
   const firstStageSlots = useMemo(
     () => (poolCount === 1 ? expandSinglePoolSlots('A', advance) : expandFirstStageSlots(pairs, advance)),
     [poolCount, pairs, advance]
@@ -100,7 +140,7 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
   // poolCount was forced even (or loaded from a stale record) could still
   // leave one pool out entirely. Not applicable to a single pool — there's
   // nothing for it to be paired with.
-  const missing = useMemo(() => (poolCount === 1 ? [] : unpairedPools(allLetters, pairs)), [poolCount, allLetters, pairs]);
+  const missing = useMemo(() => (poolCount === 1 || isPpl ? [] : unpairedPools(allLetters, pairs)), [poolCount, allLetters, pairs, isPpl]);
 
   // Points seeding is a semifinal-only choice, offered whenever the ladder
   // has a semifinal round and saved as crossover for any other ladder so a
@@ -108,11 +148,21 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
   // effect once the semifinalists are known) so nothing is forgotten on the
   // day. When the semifinals open the knockout it replaces the pool crossover;
   // after an earlier round it only seeds the semifinals.
-  const hasSemis = hasSemifinal(ladder);
+  const hasSemis = hasSemifinal(ladder) && !isPpl;
   const semisFirst = semifinalOpensKnockout(ladder);
   const semisFollow = hasSemis && !semisFirst;
   const pointsSeeding = hasSemis && seeding === 'points';
   const crossoverByPoints = pointsSeeding && semisFirst;
+  // Which semifinal entrants meet, when the semifinals follow an earlier
+  // round and aren't points-seeded. A saved choice that no longer fits (the
+  // ladder changed) falls back to bracket order.
+  const semiEntrants = useMemo(
+    () => semifinalEntrants({ playoff_preset: isPpl ? PPL_PRESET : null, playoff_pool_count: poolCount }, ladder),
+    [isPpl, poolCount, ladder]
+  );
+  const showSemiCrossover = Boolean(semiEntrants) && !pointsSeeding;
+  const semiPairs = isValidSemifinalPairs(semiPairsRaw, semiEntrants) ? semiPairsRaw : defaultSemifinalPairs(semiEntrants);
+  const semiPairChips = showSemiCrossover ? semiPairs.map(([a, b]) => `${semifinalEntrantLabel(a)} vs ${semifinalEntrantLabel(b)}`) : null;
   const semisPriorLabel = semisFollow ? ladder.levels[ladder.levels.findIndex((l) => l.kind === 'semifinal') - 1]?.label : null;
 
   const canSave = !enabled || (ladder.valid && missing.length === 0);
@@ -121,12 +171,19 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
     onSave({
       playoff_enabled: enabled,
       playoff_pool_count: poolCount,
-      playoff_advance_per_pool: advance,
-      playoff_pool_pairs: pairs,
+      playoff_advance_per_pool: isPpl ? 2 : advance,
+      playoff_pool_pairs: isPpl ? [] : pairs,
       playoff_third_place: thirdPlace,
       playoff_semifinal_seeding: pointsSeeding ? 'points' : 'crossover',
       playoff_semifinal_pairing: pairing,
       playoff_points_metric: metric,
+      // Only sent when it means something, so a database that predates the
+      // column keeps saving ordinary plans.
+      ...(isPpl || initial.playoff_preset !== undefined ? { playoff_preset: isPpl ? PPL_PRESET : null } : {}),
+      ...(() => {
+        const custom = showSemiCrossover && !isDefaultSemifinalPairs(semiPairs, semiEntrants) ? semiPairs : null;
+        return custom || initial.playoff_semifinal_pairs !== undefined ? { playoff_semifinal_pairs: custom } : {};
+      })(),
     });
   };
 
@@ -153,6 +210,55 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
               <SlidersHorizontal size={13} /> Configure
             </div>
 
+            <div className="mb-4 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Playoff setup">
+              {[
+                { ppl: false, title: 'Pool crossover', hint: 'Pools pair up (A v C, B v D)' },
+                { ppl: true, title: PPL_LABEL, hint: '3 or 6 groups, fixed layout' },
+              ].map((o) => (
+                <button
+                  key={o.title}
+                  type="button"
+                  role="radio"
+                  aria-checked={isPpl === o.ppl}
+                  onClick={() => choosePreset(o.ppl)}
+                  className={`press-scale rounded-xl border-2 p-3 text-left transition-colors ${
+                    isPpl === o.ppl ? 'border-brand-500 bg-brand-50/60' : 'border-ink-100 bg-white hover:border-ink-200'
+                  }`}
+                >
+                  <div className={`text-sm font-bold ${isPpl === o.ppl ? 'text-brand-800' : 'text-ink-800'}`}>{o.title}</div>
+                  <div className="mt-0.5 text-[11px] text-ink-500">{o.hint}</div>
+                </button>
+              ))}
+            </div>
+
+            {isPpl ? (
+              <div className="flex flex-col gap-3">
+                <FormField label="Number of groups">
+                  <Select value={poolCount} onChange={(e) => setPoolCount(parseInt(e.target.value, 10))} className={inputClass}>
+                    {PPL_POOL_COUNTS.map((n) => (
+                      <option key={n} value={n}>
+                        {n} groups
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+                <p className="rounded-xl border border-ink-100 bg-ink-50/50 p-3 text-xs leading-relaxed text-ink-600">
+                  {poolCount === 3 ? (
+                    <>
+                      The top 2 of each group go through. They're ranked across groups by wins, then point differential, as{' '}
+                      <span className="font-semibold text-ink-800">Seeds 1–6</span>. Seeds 1 and 2 wait in the Semifinals; Seeds 3–6 play the
+                      Quarterfinals. You can change the order by hand when you generate.
+                    </>
+                  ) : (
+                    <>
+                      The top 2 of each group and the <span className="font-semibold text-ink-800">best four 3rd-place teams</span> (wins, then
+                      point differential, then points scored) play a Round of 16. Which 3rd-place team meets which group winner follows the
+                      standard 15-row table.
+                    </>
+                  )}
+                </p>
+              </div>
+            ) : (
             <div className="grid grid-cols-2 gap-3">
               <FormField label="Number of pools">
                 <Select value={poolCount} onChange={(e) => handlePoolCountChange(e.target.value)} className={inputClass}>
@@ -171,7 +277,8 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
                 </Select>
               </FormField>
             </div>
-            {ladder.valid && (
+            )}
+            {ladder.valid && !isPpl && (
               <p className="mt-2 text-xs text-ink-500">
                 {ladder.levels[0].matchCount * 2} teams advance, starting at the {ladder.levels[0].label}.
               </p>
@@ -187,7 +294,7 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
 
             {/* Shown even when it can't apply, so organizers can find the
                 option and see what setup unlocks it. */}
-            {ladder.valid && !hasSemis && (
+            {ladder.valid && !hasSemis && !isPpl && (
               <div className="mt-4">
                 <div className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Semifinal matchups</div>
                 <div className="rounded-xl border border-dashed border-ink-200 bg-ink-50/50 p-3.5 text-xs text-ink-500">
@@ -216,7 +323,17 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
               </div>
             )}
 
-            {poolCount > 1 && !crossoverByPoints && (
+            {showSemiCrossover && (
+              <div className="mt-4">
+                <div className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Semifinal crossover</div>
+                <p className="mb-2 text-xs text-ink-400">
+                  Who meets in each semifinal. You can still change it when you generate the Semifinals.
+                </p>
+                <SemifinalCrossoverFields pairs={semiPairs} onChange={setSemiPairs} />
+              </div>
+            )}
+
+            {poolCount > 1 && !crossoverByPoints && !isPpl && (
             <div className="mt-4">
               <div className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Pool crossover</div>
               <p className="mb-2 text-xs text-ink-400">Which pools feed into each other for the first knockout round.</p>
@@ -292,7 +409,27 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
                         </span>
                       </div>
                     )}
-                    {i === 0 && !crossoverByPoints && (
+                    {level.kind === 'semifinal' && semiPairChips && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {semiPairChips.map((text) => (
+                          <span key={text} className="flex items-center gap-1 rounded-full bg-ink-50 px-2 py-1 text-[11px] font-semibold text-ink-600">
+                            <ListChecks size={11} className="text-ink-300" />
+                            {text}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {pplChips?.[level.kind] && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {pplChips[level.kind].map((text) => (
+                          <span key={text} className="flex items-center gap-1 rounded-full bg-ink-50 px-2 py-1 text-[11px] font-semibold text-ink-600">
+                            <ListChecks size={11} className="text-ink-300" />
+                            {text}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {i === 0 && !crossoverByPoints && !isPpl && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {firstStageSlots.map((slot, si) => (
                           <span key={si} className="flex items-center gap-1 rounded-full bg-ink-50 px-2 py-1 text-[11px] font-semibold text-ink-600">

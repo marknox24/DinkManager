@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Trophy } from 'lucide-react';
-import { resultTag } from '../../utils/match';
+import { compareMatchCode, resultTag } from '../../utils/match';
 import { PLAYOFF_STAGES } from '../../utils/playoffLadder';
 
 // The playoff ladder a pool-play category crosses into. Most people read this
@@ -90,6 +90,16 @@ function TeamRow({ team, score, isWinner, isLoser, density }) {
 // of SF1" needs a box called SF1, but the Championship is already named above
 // its one card.
 function MatchCard({ match, code, density = COMFORTABLE }) {
+  // A seed waiting a round (PPL 3 brackets RR): just the team and where it's
+  // headed, in a quieter card than a real match.
+  if (match.isBye) {
+    return (
+      <div className="w-full overflow-hidden rounded-2xl border border-dashed border-ink-200 bg-ink-50/40">
+        <TeamRow team={match.teamA} density={density} />
+        <div className={`border-t border-dashed border-ink-200 font-semibold text-ink-400 ${density.rowPad} ${LABEL_TEXT}`}>{match.byeNote}</div>
+      </div>
+    );
+  }
   const isLive = match.status === 'in_progress';
   const tag = resultTag(match.resultType);
   const border = isLive ? 'border-rose-200 ring-1 ring-rose-100' : match.status === 'projected' ? 'border-dashed border-ink-200' : 'border-ink-100';
@@ -143,7 +153,12 @@ function StageList({ stages, layout }) {
         <section key={stage.id}>
           <StageHeading stage={stage} />
           <div className={`mt-2.5 grid gap-3 ${stage.matches.length > 1 ? '@lg:grid-cols-2' : ''}`}>
-            {stage.matches.map((m) => (
+            {/* A waiting seed is already named in the next stage's card, and
+                the list reads in match order even where the tree doesn't. */}
+            {stage.matches
+              .filter((m) => !m.isBye)
+              .sort((a, b) => (a.matchCode && b.matchCode ? compareMatchCode(a.matchCode, b.matchCode) : 0))
+              .map((m) => (
               <MatchCard key={m.key} match={m} code={codeFor(stage, m)} />
             ))}
           </div>

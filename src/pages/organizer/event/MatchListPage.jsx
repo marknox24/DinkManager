@@ -11,7 +11,7 @@ import {
   listMatchesForCategory,
 } from '../../../data/bracketsApi';
 import { PLAYOFF_STAGES, deriveLadderFromPlan, generateStageMatches, getPlayoffStatus, matchLevelLabel, savePlan } from '../../../data/playoffApi';
-import { semifinalSetupSummary } from '../../../utils/playoffLadder';
+import { isPplPlan, semifinalSetupSummary } from '../../../utils/playoffLadder';
 import { getCustomFormat } from '../../../data/customFormats';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
@@ -30,6 +30,7 @@ import LogScoreModal from '../../../components/organizer/LogScoreModal';
 import StartMatchModal from '../../../components/organizer/StartMatchModal';
 import PlayoffCrossoverConfirmModal from '../../../components/organizer/PlayoffCrossoverConfirmModal';
 import SemifinalSetupModal from '../../../components/organizer/SemifinalSetupModal';
+import PplSeedingModal from '../../../components/organizer/PplSeedingModal';
 import MatchlistPreviewModal from '../../../components/organizer/MatchlistPreviewModal';
 import RoundRobinScoreSheets from '../../../components/organizer/RoundRobinScoreSheets';
 import BlankScoreSheets from '../../../components/organizer/BlankScoreSheets';
@@ -56,6 +57,7 @@ import { useNow } from '../../../hooks/useNow';
 import { useOrganizerLiveSync } from '../../../hooks/useOrganizerLiveSync';
 import { isPermanentRejection } from '../../../lib/syncQueue';
 import { usableCourts } from '../../../utils/courts';
+import { bracketSetOf, bracketSets, categoryCourts, compareForPlay, courtsLabel, lettersLabel, playOrderSummary, poolLetters, setsEnabled } from '../../../utils/bracketSets';
 import { formatDuration } from '../../../utils/format';
 import { clearBlockedReason, forfeitResult, hasDependentMatch } from '../../../utils/forfeit';
 import { workloadFromMatches } from '../../../utils/umpireRotation';
@@ -102,6 +104,7 @@ export default function MatchListPage() {
   const [generatingStage, setGeneratingStage] = useState(null);
   const [confirmingLevel, setConfirmingLevel] = useState(null);
   const [semifinalLevel, setSemifinalLevel] = useState(null); // the Semifinals level whose setup popup is open
+  const [pplLevel, setPplLevel] = useState(null); // a PPL 3 brackets RR first stage whose seeding popup is open
   const [semifinalSettings, setSemifinalSettings] = useState(null); // what was confirmed there, carried through the crossover step
   const [loggingMatch, setLoggingMatch] = useState(null);
   const [forfeitingMatch, setForfeitingMatch] = useState(null);
@@ -294,46 +297,69 @@ export default function MatchListPage() {
   // configured court count (Settings page) and its plan, minus courts
   // already in use.
   const numCourts = usableCourts(event);
+  // The courts this category plays on (all unless it picked some — see
+  // CategoryPlayOrderFields), and its pools in letter order.
+  const categoryCourtList = useMemo(() => (activeCategory ? categoryCourts(activeCategory, event) : []), [activeCategory, event]);
+  const courtsForCategory = Math.max(1, categoryCourtList.length || numCourts);
+  const letters = useMemo(() => poolLetters(brackets), [brackets]);
+  const setsOn = setsEnabled(activeCategory) && letters.length > activeCategory.brackets_at_once;
+  const playOrder = activeCategory ? playOrderSummary(activeCategory, event, letters) : null;
+  // Matches in the order they're played: by set when the brackets play in
+  // sets, otherwise exactly as loaded (round → bracket → code).
+  const orderedMatches = useMemo(
+    () => (setsOn ? [...matches].sort(compareForPlay(activeCategory, letters)) : matches),
+    [matches, setsOn, activeCategory, letters]
+  );
 
-  // Matches run numCourts-at-a-time, not one after another, so the ETA
-  // divides the remaining count across all courts before multiplying by
-  // the per-match duration.
+  // Matches run several courts at a time, not one after another, so the ETA
+  // divides the remaining count across the category's courts before
+  // multiplying by the per-match duration.
   const categoryProgress = useMemo(() => {
     const totalMatches = bracketProgress.reduce((sum, b) => sum + b.totalMatches, 0);
     const completed = bracketProgress.reduce((sum, b) => sum + b.completedCount, 0);
     const remaining = totalMatches - completed;
     const perMatchMinutes = activeCategory?.estimated_match_minutes || event?.match_duration_minutes || 18;
-    const estimatedMinutes = Math.ceil(remaining / numCourts) * perMatchMinutes;
+    const estimatedMinutes = Math.ceil(remaining / courtsForCategory) * perMatchMinutes;
     return { totalMatches, completed, remaining, estimatedMinutes };
-  }, [bracketProgress, activeCategory, event, numCourts]);
+  }, [bracketProgress, activeCategory, event, courtsForCategory]);
 
   // Matches a category transfer added, or that involve a transferred player:
   // the ones without a pre-printed score sheet.
   const transferMatchCount = useMemo(() => matches.filter(involvesTransfer).length, [matches]);
   const showTransferredOnly = transferredOnly && transferMatchCount > 0;
 
+  // Round cards; with sets on, one per set and round ("Set 1 (A–C) ·
+  // Round 1"), in play order. Keys stay plain round numbers otherwise, so
+  // remembered open/closed states carry over.
   const rounds = useMemo(() => {
     const grouped = new Map();
-    (showTransferredOnly ? matches.filter(involvesTransfer) : matches).forEach((m) => {
+    const sets = setsOn ? bracketSets(activeCategory, letters) : [];
+    (showTransferredOnly ? orderedMatches.filter(involvesTransfer) : orderedMatches).forEach((m) => {
       const r = m.round_number || 1;
-      if (!grouped.has(r)) grouped.set(r, []);
-      grouped.get(r).push(m);
+      const set = setsOn ? bracketSetOf(activeCategory, m.bracket_letter, letters) : 0;
+      const key = setsOn ? `${set}:${r}` : r;
+      if (!grouped.has(key)) grouped.set(key, { key, set, round: r, setLetters: sets[set]?.letters ?? null, matches: [] });
+      grouped.get(key).matches.push(m);
     });
-    return [...grouped.entries()].sort((a, b) => a[0] - b[0]);
-  }, [matches, showTransferredOnly]);
+    return [...grouped.values()].sort((a, b) => a.set - b.set || a.round - b.round);
+  }, [orderedMatches, showTransferredOnly, setsOn, activeCategory, letters]);
 
   // Score sheets are Round Robin pool play only (see RoundRobinScoreSheet.jsx)
   // — never the knockout/playoff stage — and `matches` already carries both,
   // so this is the one filter every sheet consumer (preview, print) shares.
-  // `matches` is already in the exact order this page displays (round, then
-  // bracket, then match code — see listMatchesForCategory), so no re-sort.
-  const poolMatches = useMemo(() => matches.filter((m) => !m.playoff_stage), [matches]);
+  // `orderedMatches` is already in the exact order this page displays (set,
+  // round, bracket, match code — see compareForPlay), so no re-sort.
+  const poolMatches = useMemo(() => orderedMatches.filter((m) => !m.playoff_stage), [orderedMatches]);
   const canPrintSheets = !!activeCategory && isRoundRobinFormat(activeCategory.format) && poolMatches.length > 0;
 
+  // The category's own courts first, so Start match suggests one of them.
   const availableCourts = useMemo(() => {
     const occupied = new Set(liveMatches.map((m) => m.court).filter(Boolean));
-    return Array.from({ length: numCourts }, (_, i) => i + 1).filter((c) => !occupied.has(c));
-  }, [numCourts, liveMatches]);
+    const own = new Set(categoryCourtList);
+    return Array.from({ length: numCourts }, (_, i) => i + 1)
+      .filter((c) => !occupied.has(c))
+      .sort((a, b) => Number(own.has(b)) - Number(own.has(a)) || a - b);
+  }, [numCourts, liveMatches, categoryCourtList]);
 
   // An umpire already officiating a live match can't be double-booked onto another.
   const availableUmpires = useMemo(() => {
@@ -380,6 +406,15 @@ export default function MatchListPage() {
   // semifinal confirms its seeds instead, and that's where ties get settled.
   const handleGenerateStageClick = (level) => {
     const isFirstStage = playoffStatus[0]?.kind === level.kind;
+    // PPL 3 brackets RR: its first stage needs the cross-group ranking
+    // checked (and changed by hand if needed), its semifinals ask who meets
+    // (the semifinal crossover); the other stages follow its layout.
+    if (isPplPlan(activeCategory)) {
+      if (isFirstStage) setPplLevel(level);
+      else if (level.kind === 'semifinal') setSemifinalLevel(level); // pick who meets
+      else handleGenerateStage(level.kind);
+      return;
+    }
     // Always ask for the semifinal setup, so it can't be forgotten on the day.
     if (level.kind === 'semifinal') {
       setSemifinalLevel(level);
@@ -719,6 +754,18 @@ export default function MatchListPage() {
             ))}
           </div>
 
+          {brackets.length > 0 && isRoundRobinFormat(activeCategory?.format) && (
+            <div className="-mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-500">
+              <span className="font-bold text-ink-700">Play order:</span>
+              <span>{playOrder || 'All brackets round by round, on all courts'}</span>
+              {can('matchlist') && (
+                <button type="button" onClick={() => setGeneratePreviewOpen(true)} className="font-bold text-brand-600 hover:underline">
+                  {playOrder ? 'Change' : 'Set start time, courts or sets'}
+                </button>
+              )}
+            </div>
+          )}
+
           {bracketProgress.length > 0 && (
             <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -728,7 +775,7 @@ export default function MatchListPage() {
                 <div className="text-xs font-semibold text-ink-600">
                   {categoryProgress.completed}/{categoryProgress.totalMatches} matches played · {categoryProgress.remaining} remaining
                   {categoryProgress.remaining > 0 &&
-                    ` · ~${formatDuration(categoryProgress.estimatedMinutes)} left across ${numCourts} ${numCourts === 1 ? 'court' : 'courts'}`}
+                    ` · ~${formatDuration(categoryProgress.estimatedMinutes)} left across ${courtsForCategory} ${courtsForCategory === 1 ? 'court' : 'courts'}`}
                 </div>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -819,7 +866,11 @@ export default function MatchListPage() {
                     {getCustomFormat(activeCategory.format)
                       ? 'Every bracket plays the same fixed sequence; Team 1, Team 2… are the teams in the order they appear in each bracket. Codes are per bracket (A1, A2, B1, B2, ...).'
                       : isRoundRobinFormat(activeCategory.format)
-                      ? 'Matches are coded per bracket (A1, B1, A2, ...) and alternate across brackets round by round.'
+                      ? setsOn
+                        ? `Matches are coded per bracket (A1, A2, B1, ...) and played in sets: ${bracketSets(activeCategory, letters)
+                            .map((x) => x.letters.join(', '))
+                            .join(', then ')}.`
+                        : 'Matches are coded per bracket (A1, B1, A2, ...) and alternate across brackets round by round.'
                       : 'Later rounds are played from the Brackets page once Round 1 results are in.'}
                   </p>
                   <button
@@ -856,16 +907,29 @@ export default function MatchListPage() {
                   </Link>
                 </div>
               )}
-              {rounds.map(([roundNumber, roundMatches]) => {
+              {rounds.map(({ key: roundKey, set, round: roundNumber, setLetters, matches: roundMatches }, index) => {
                 const completedCount = roundMatches.filter((m) => m.status === 'completed').length;
                 const allCompleted = completedCount === roundMatches.length;
-                const isOpen = roundOverrides[roundNumber] ?? !allCompleted;
-                const roundLabel = matchLevelLabel(roundMatches[0] || { round_number: roundNumber });
+                const isOpen = roundOverrides[roundKey] ?? !allCompleted;
+                const levelLabel = matchLevelLabel(roundMatches[0] || { round_number: roundNumber });
+                const isPoolRound = !roundMatches[0]?.playoff_stage;
+                const roundLabel = setsOn && isPoolRound && setLetters ? `Set ${set + 1} (${lettersLabel(setLetters)}) · ${levelLabel}` : levelLabel;
+                const startsSet = setsOn && isPoolRound && setLetters && rounds[index - 1]?.set !== set;
                 return (
-                  <div key={roundNumber} className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-sm">
+                  <div key={roundKey} className="flex flex-col gap-2">
+                    {startsSet && (
+                      <p className="mt-1 flex flex-wrap items-baseline gap-x-2 px-1 text-xs font-bold uppercase tracking-wide text-ink-500">
+                        Set {set + 1} · Brackets {setLetters.join(', ')}
+                        <span className="font-normal normal-case text-ink-400">
+                          {categoryCourtList.length < numCourts ? `on ${courtsLabel(categoryCourtList)}` : 'on all courts'}
+                          {set > 0 ? ', as courts free up' : ''}
+                        </span>
+                      </p>
+                    )}
+                  <div className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-sm">
                     <button
                       type="button"
-                      onClick={() => setRoundOverrides((prev) => ({ ...prev, [roundNumber]: !isOpen }))}
+                      onClick={() => setRoundOverrides((prev) => ({ ...prev, [roundKey]: !isOpen }))}
                       className="flex w-full items-center justify-between gap-3 border-b border-ink-100 bg-ink-50/70 px-5 py-3 text-left"
                     >
                       <div className="flex items-center gap-2">
@@ -1000,6 +1064,7 @@ export default function MatchListPage() {
                       </div>
                     )}
                   </div>
+                  </div>
                 );
               })}
             </div>
@@ -1031,10 +1096,23 @@ export default function MatchListPage() {
           match={startingMatch}
           categoryName={activeCategory?.name}
           availableCourts={availableCourts}
+          suggestedCourts={categoryCourtList.length < numCourts ? categoryCourtList : null}
           availableUmpires={availableUmpires}
           workload={umpireWorkload}
           onStart={handleConfirmStart}
           onClose={() => setStartingMatch(null)}
+        />
+      )}
+      {pplLevel && (
+        <PplSeedingModal
+          level={pplLevel}
+          category={activeCategory}
+          onConfirm={async ({ seedOrder }) => {
+            const generated = await handleGenerateStage(pplLevel.kind, { seedOrder });
+            if (generated) setPplLevel(null);
+            return generated;
+          }}
+          onClose={() => setPplLevel(null)}
         />
       )}
       {semifinalLevel && (
@@ -1059,6 +1137,8 @@ export default function MatchListPage() {
       {generatePreviewOpen && activeCategory && (
         <MatchlistPreviewModal
           category={activeCategory}
+          event={event}
+          onCategoryChange={(patch) => setCategories((prev) => prev.map((c) => (c.id === activeCategory.id ? { ...c, ...patch } : c)))}
           generating={generating}
           onGenerate={handleGenerate}
           onClose={() => setGeneratePreviewOpen(false)}

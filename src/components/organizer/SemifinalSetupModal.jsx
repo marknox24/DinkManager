@@ -2,10 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Coins, Trophy } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { useToast } from '../../context/ToastContext';
-import { getSemifinalCandidates } from '../../data/playoffApi';
-import { POINTS_METRICS, SEMIFINAL_PAIRINGS, formatPointsValue, hasPointsTie, rankByPoints } from '../../utils/playoffLadder';
+import { deriveLadderFromPlan, getSemifinalCandidates, getSemifinalEntrantTeams } from '../../data/playoffApi';
+import {
+  POINTS_METRICS,
+  SEMIFINAL_PAIRINGS,
+  formatPointsValue,
+  hasPointsTie,
+  isPplPlan,
+  rankByPoints,
+  semifinalEntrants,
+  semifinalPairs,
+} from '../../utils/playoffLadder';
 import { teamLabel } from '../../utils/match';
-import { SemifinalPointsFields, SemifinalSeedingCards } from './SemifinalSetupFields';
+import { SemifinalCrossoverFields, SemifinalPointsFields, SemifinalSeedingCards } from './SemifinalSetupFields';
 
 // Shown every time the semifinals are generated, so the setup can't be
 // forgotten by whoever happens to be running the event. It opens on what was
@@ -19,7 +28,7 @@ import { SemifinalPointsFields, SemifinalSeedingCards } from './SemifinalSetupFi
 // weren't, so the popup stays open with the organizer's choices intact.
 export default function SemifinalSetupModal({ level, category, opensKnockout, onConfirm, onClose }) {
   const { pushToast } = useToast();
-  const [seeding, setSeeding] = useState(category.playoff_semifinal_seeding === 'points' ? 'points' : 'crossover');
+  const [seeding, setSeeding] = useState(!isPplPlan(category) && category.playoff_semifinal_seeding === 'points' ? 'points' : 'crossover');
   const [pairing, setPairing] = useState(Object.hasOwn(SEMIFINAL_PAIRINGS, category.playoff_semifinal_pairing ?? '') ? category.playoff_semifinal_pairing : '1v4');
   const [metric, setMetric] = useState(category.playoff_points_metric === 'average' ? 'average' : 'total');
   const [candidates, setCandidates] = useState(null); // the four teams, unranked
@@ -27,6 +36,24 @@ export default function SemifinalSetupModal({ level, category, opensKnockout, on
   const [tieOrder, setTieOrder] = useState([]); // team ids; breaks ties between equal teams
   const [tieSettled, setTieSettled] = useState(false); // the organizer confirmed the coin toss
   const [submitting, setSubmitting] = useState(false);
+  // Which teams meet, with "Bracket order": the saved semifinal crossover,
+  // changeable here for this one generation. `entrantTeams` names them.
+  const isPpl = isPplPlan(category);
+  const ladder = useMemo(() => deriveLadderFromPlan(category), [category]);
+  const entrants = useMemo(() => semifinalEntrants(category, ladder), [category, ladder]);
+  const [pairs, setPairs] = useState(() => semifinalPairs(category, ladder));
+  const [entrantTeams, setEntrantTeams] = useState({});
+
+  useEffect(() => {
+    if (!entrants) return undefined;
+    let cancelled = false;
+    getSemifinalEntrantTeams(category.id)
+      .then((teams) => !cancelled && setEntrantTeams(teams))
+      .catch(() => {}); // names are a nicety; the codes still say who meets
+    return () => {
+      cancelled = true;
+    };
+  }, [entrants, category.id]);
 
   const poolCount = category.playoff_pool_count;
   const pointsChosen = seeding === 'points';
@@ -66,7 +93,7 @@ export default function SemifinalSetupModal({ level, category, opensKnockout, on
     setSubmitting(true);
     try {
       const generated = await onConfirm({
-        settings: { seeding, pairing, metric },
+        settings: { seeding, pairing, metric, ...(pairs && !pointsChosen ? { pairs } : {}) },
         seedOrder: pointsChosen ? ranked.map((r) => r.team.id) : null,
       });
       // Refused (often because a score changed meanwhile): reload the
@@ -102,11 +129,19 @@ export default function SemifinalSetupModal({ level, category, opensKnockout, on
         change it here if needed.
       </p>
 
-      <div className="mb-4">
-        <SemifinalSeedingCards poolCount={poolCount} opensKnockout={opensKnockout} value={seeding} onChange={setSeeding} />
-      </div>
+      {/* PPL 3 brackets RR has no points option: its layout decides. */}
+      {!isPpl && (
+        <div className="mb-4">
+          <SemifinalSeedingCards poolCount={poolCount} opensKnockout={opensKnockout} value={seeding} onChange={setSeeding} />
+        </div>
+      )}
 
-      {!pointsChosen ? (
+      {!pointsChosen && entrants && pairs ? (
+        <div className="mb-4">
+          <div className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Semifinal crossover</div>
+          <SemifinalCrossoverFields pairs={pairs} onChange={setPairs} names={entrantTeams} />
+        </div>
+      ) : !pointsChosen ? (
         <p className="mb-4 rounded-xl bg-ink-50 px-3.5 py-2.5 text-xs text-ink-600">
           {!opensKnockout
             ? 'Winners of the earlier round meet in bracket order: SF1 is the winners of the first two matches, SF2 the next two.'

@@ -1,6 +1,18 @@
 import { isDoubleForfeit, resolveFixture } from './forfeit.js';
 import { compareMatchCode, teamLabel } from './match.js';
-import { expandFirstStageSlots, expandSinglePoolSlots, PLAYOFF_STAGES, POINTS_METRICS, semifinalPairing, stageMatchCode, usesPointsSeeding } from './playoffLadder.js';
+import {
+  expandFirstStageSlots,
+  expandSinglePoolSlots,
+  isPplPlan,
+  PLAYOFF_STAGES,
+  POINTS_METRICS,
+  semifinalEntrantLabel,
+  semifinalPairing,
+  semifinalPairs,
+  stageMatchCode,
+  usesPointsSeeding,
+} from './playoffLadder.js';
+import { PPL3_QUARTERFINALS, PPL6_QF_FEEDERS, pplRoundOf16, pplSlotLabel } from './pplPreset.js';
 
 // Turns a category's matches into the shape a visual bracket tree can
 // render directly — one or more trees (a pure Single Elimination category
@@ -464,7 +476,7 @@ function buildEntrantList(categoryTeams, categoryMatches = []) {
 // Such a semifinal doesn't pair the earlier winners in bracket order, so
 // until it's drawn its round is marked `unlinked` (no lines into it), and
 // once it's drawn the rounds before it are reordered to match it.
-function buildPlayoffLadderTree({ ladder, poolPairs, poolCount, advancePerPool, matches, pointsSeeding = null }) {
+function buildPlayoffLadderTree({ ladder, poolPairs, poolCount, advancePerPool, matches, pointsSeeding = null, semiPairs = null }) {
   if (!ladder?.valid || ladder.levels.length === 0) return null;
   const poMatches = matches.filter((m) => m.bracket_letter === 'PO' && m.status !== 'canceled');
   const byStage = new Map();
@@ -522,11 +534,116 @@ function buildPlayoffLadderTree({ ladder, poolPairs, poolCount, advancePerPool, 
     return { id: `po-${level.kind}`, label: PLAYOFF_STAGES[level.kind]?.label || level.kind, matches, ...(unlinked ? { unlinked: true } : {}) };
   });
 
+  // A semifinal crossover (saved, or as actually drawn): the semifinal boxes
+  // say whose winners meet, and every earlier column is reordered so each
+  // box still sits beside the one it meets and the lines join up.
+  const sfIndex = treeLevels.findIndex((l) => l.kind === 'semifinal');
+  if (semiPairs && sfIndex > 0) {
+    const pairs = drawnSemifinalPairs(byStage.get('semifinal') || [], byStage.get(treeLevels[sfIndex - 1].kind) || [], new Map()) || semiPairs;
+    rounds[sfIndex].matches = rounds[sfIndex].matches.map((node, i) =>
+      node.status === 'projected' ? { ...node, teamA: entrantPlaceholder(pairs[i][0]), teamB: entrantPlaceholder(pairs[i][1]) } : node
+    );
+    let codes = pairs.flat();
+    for (let k = sfIndex - 1; k >= 0; k--) {
+      rounds[k].matches = reorderColumn(rounds[k].matches, codes);
+      if (k > 0) {
+        const prevKind = treeLevels[k - 1].kind;
+        codes = codes.flatMap((c) => [stageMatchCode(prevKind, codeNumber(c) * 2 - 1), stageMatchCode(prevKind, codeNumber(c) * 2)]);
+      }
+    }
+  }
+
   const thirdPlaceLevel = ladder.levels.find((l) => l.kind === 'third_place');
   const thirdPlace = thirdPlaceLevel
     ? matchNode({ key: 'po-third', m: (byStage.get('third_place') || [])[0], placeholderA: 'Loser of SF1', placeholderB: 'Loser of SF2' })
     : null;
 
+  return { key: 'PO', title: 'Playoffs', rounds, thirdPlace };
+}
+
+// Who actually met in drawn semifinals, as entrant pairs ([['QF1','QF3'],
+// ...], or 'S1' for a seed that waited with a bye) — so the tree follows a
+// crossover changed on the day, not just the saved one. Null until both
+// semifinals exist and every side can be traced.
+function drawnSemifinalPairs(sfMatches, priorMatches, seedByTeamId) {
+  if (sfMatches.length !== 2) return null;
+  const advancedFrom = (m) => (isDoubleForfeit(m) ? m.team_a_id : m.winner_team_id);
+  const entrantOf = (teamId) => seedByTeamId.get(teamId) || priorMatches.find((p) => advancedFrom(p) === teamId)?.match_code || null;
+  const pairs = sfMatches.map((m) => [entrantOf(m.team_a_id), entrantOf(m.team_b_id)]);
+  return pairs.flat().every(Boolean) ? pairs : null;
+}
+
+const codeNumber = (code) => Number(code.match(/(\d+)$/)?.[1]);
+
+function reorderColumn(nodes, codes) {
+  const byCode = new Map(nodes.map((n) => [n.matchCode, n]));
+  return codes.every((c) => byCode.has(c)) && codes.length === nodes.length ? codes.map((c) => byCode.get(c)) : nodes;
+}
+
+const entrantPlaceholder = (entrant, seedNames) =>
+  seedNames?.get(entrant) ? { label: seedNames.get(entrant) } : { label: semifinalEntrantLabel(entrant), isPlaceholder: true };
+
+// The "PPL 3 brackets RR" tree. Its fixtures come from utils/pplPreset.js
+// rather than bracket order, so each column is laid out to match who feeds
+// whom: with 6 groups the Round of 16 is shown in the order its winners meet
+// (R16-1 next to R16-6, R16-5 next to R16-7, ...); with 3 groups the first
+// column also holds a box for each seed waiting in the semifinals, beside the
+// quarterfinal whose winner it meets, so the usual two-into-one lines still
+// apply. The semifinals follow the semifinal crossover (`semiPairs`), or who
+// actually met once they're drawn. `seedNames` maps a seed label ("S1") to
+// its team's name once drawn; `seedByTeamId` maps the other way.
+function buildPplTree({ ladder, poolCount, matches, seedNames, seedByTeamId, semiPairs }) {
+  const poMatches = matches.filter((m) => m.bracket_letter === 'PO' && m.status !== 'canceled');
+  const byCode = new Map(poMatches.map((m) => [m.match_code, m]));
+  const ofStage = (kind) => poMatches.filter((m) => m.playoff_stage === kind).sort((a, b) => compareMatchCode(a.match_code, b.match_code));
+  const box = (kind, code, placeholders) => {
+    const m = byCode.get(code);
+    const [a, b] = placeholders || [];
+    return matchNode({ key: `po-${kind}-${code}`, matchCode: m ? undefined : code, m, placeholderA: a, placeholderB: b });
+  };
+  const byeBox = (seed) => ({
+    key: `po-bye-${seed}`,
+    isBye: true,
+    matchCode: seed,
+    teamA: entrantPlaceholder(seed, seedNames),
+    teamB: null,
+    byeNote: 'Bye to the Semifinals',
+    scoreA: null,
+    scoreB: null,
+    winnerSide: null,
+    status: 'bye',
+  });
+
+  const pairs = drawnSemifinalPairs(ofStage('semifinal'), ofStage('quarterfinal'), seedByTeamId) || semiPairs;
+  const qfBox = (code) => {
+    const n = codeNumber(code);
+    const placeholders = poolCount === 3 ? PPL3_QUARTERFINALS[n - 1].map(pplSlotLabel) : PPL6_QF_FEEDERS[n - 1].map((c) => `Winner of ${c}`);
+    return box('quarterfinal', code, placeholders);
+  };
+  const r16 = pplRoundOf16();
+  const r16Box = (code) => box('round_of_16', code, r16[codeNumber(code) - 1].map(pplSlotLabel));
+  const sfEntrants = pairs.flat();
+
+  const columns = {
+    round_of_16: () => sfEntrants.flatMap((qf) => PPL6_QF_FEEDERS[codeNumber(qf) - 1]).map(r16Box),
+    quarterfinal: () => sfEntrants.map((e) => (e.startsWith('S') ? byeBox(e) : qfBox(e))),
+    semifinal: () =>
+      pairs.map(([a, b], i) => {
+        const node = box('semifinal', `SF${i + 1}`, [semifinalEntrantLabel(a), semifinalEntrantLabel(b)]);
+        if (node.status === 'projected') {
+          node.teamA = entrantPlaceholder(a, seedNames);
+          node.teamB = entrantPlaceholder(b, seedNames);
+        }
+        return node;
+      }),
+    final: () => [box('final', 'F', ['Winner of SF1', 'Winner of SF2'])],
+  };
+  const treeLevels = ladder.levels.filter((l) => l.kind !== 'third_place');
+  const rounds = treeLevels.map((level) => ({ id: `po-${level.kind}`, label: PLAYOFF_STAGES[level.kind]?.label || level.kind, matches: columns[level.kind]() }));
+
+  const thirdPlace = ladder.levels.some((l) => l.kind === 'third_place')
+    ? matchNode({ key: 'po-third', m: byCode.get('3RD'), placeholderA: 'Loser of SF1', placeholderB: 'Loser of SF2' })
+    : null;
   return { key: 'PO', title: 'Playoffs', rounds, thirdPlace };
 }
 
@@ -588,6 +705,19 @@ export function buildBracketTreesForCategory(category, matches, teams = []) {
   // editor hides that section for this format, but doesn't clear the field)
   // — without this guard it would render the leftover "Playoffs" ladder
   // tree instead of its real Single Elimination bracket.
+  if (category.playoff_enabled && category.ladder?.valid && category.format !== 'Single Elimination' && isPplPlan(category)) {
+    const seeds = categoryTeams.filter((t) => t.bracket_letter === 'PO' && /^S[12]$/.test(t.seed_label || ''));
+    const tree = buildPplTree({
+      ladder: category.ladder,
+      poolCount: category.playoff_pool_count,
+      matches: categoryMatches,
+      seedNames: new Map(seeds.map((t) => [t.seed_label, teamLabel(t)])),
+      seedByTeamId: new Map(seeds.map((t) => [t.id, t.seed_label])),
+      semiPairs: semifinalPairs(category, category.ladder),
+    });
+    return { applicable: true, trees: tree ? [tree] : [], entrants: [] };
+  }
+
   if (category.playoff_enabled && category.ladder?.valid && category.format !== 'Single Elimination') {
     const tree = buildPlayoffLadderTree({
       ladder: category.ladder,
@@ -598,6 +728,7 @@ export function buildBracketTreesForCategory(category, matches, teams = []) {
       pointsSeeding: usesPointsSeeding(category, category.ladder)
         ? { pairing: semifinalPairing(category), metric: category.playoff_points_metric === 'average' ? 'average' : 'total' }
         : null,
+      semiPairs: usesPointsSeeding(category, category.ladder) ? null : semifinalPairs(category, category.ladder),
     });
     // Entrants aren't shown for playoff-ladder categories — their full
     // roster is already visible via the pool standings table and the
