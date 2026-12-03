@@ -625,7 +625,11 @@ export default function RegistrationsPage() {
     if (statusFilter !== 'all' && r.status !== statusFilter) return false;
     if (!inDateRange(r)) return false;
     const q = query.trim().toLowerCase();
-    if (q && !r.player_name.toLowerCase().includes(q)) return false;
+    // Either player of a doubles team (or "Ana & Ben" typed as shown).
+    if (q) {
+      const names = [r.player_name, r.player2_name].filter(Boolean).map((n) => n.toLowerCase());
+      if (!names.some((n) => n.includes(q)) && !names.join(' & ').includes(q)) return false;
+    }
     return true;
   };
 
