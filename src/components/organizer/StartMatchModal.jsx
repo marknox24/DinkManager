@@ -14,10 +14,15 @@ import { TransferMatchNote } from './TransferBadge';
 // configured court count. Both lists already exclude anything in use by
 // another live match (courts already occupied, umpires already officiating).
 // The umpire list marks a recommendation (see UmpirePicker) but picks
-// nobody: the organizer may know who's on a break.
-export default function StartMatchModal({ match, categoryName, availableCourts, availableUmpires, workload, onStart, onClose }) {
+// nobody: the organizer may know who's on a break. `suggestedCourts` (the
+// category's own courts, when it picked some) pre-selects the first free one
+// and labels them; any free court can still be chosen.
+export default function StartMatchModal({ match, categoryName, availableCourts, suggestedCourts = null, availableUmpires, workload, onStart, onClose }) {
   const { pushToast } = useToast();
-  const [court, setCourt] = useState('');
+  const [court, setCourt] = useState(() => {
+    const first = suggestedCourts ? availableCourts.find((c) => suggestedCourts.includes(c)) : null;
+    return first ? String(first) : '';
+  });
   const [umpireName, setUmpireName] = useState('');
   const [starting, setStarting] = useState(false);
 
@@ -82,6 +87,7 @@ export default function StartMatchModal({ match, categoryName, availableCourts, 
                 {availableCourts.map((c) => (
                   <option key={c} value={c}>
                     Court {c}
+                    {suggestedCourts?.includes(c) ? ` · ${categoryName || 'this category'}'s court` : ''}
                   </option>
                 ))}
               </Select>

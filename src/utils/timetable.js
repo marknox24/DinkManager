@@ -1,5 +1,6 @@
 import { compareMatchCode, liveElapsedSeconds } from './match.js';
 import { usableCourts } from './courts.js';
+import { bracketSetOf, categoryCourts, poolLetters, setsEnabled } from './bracketSets.js';
 
 // Estimated tournament timetable — a pure projection of the matches that
 // already exist (no stored schedule, no I/O). Every poll re-runs it against
@@ -7,9 +8,12 @@ import { usableCourts } from './courts.js';
 // change shifts the estimates on the next recompute.
 //
 // Courts are shared across categories: live matches pin their court until
-// they're expected to end, then the remaining queue (category order →
-// round → bracket → match code) is assigned greedily to the earliest-free
-// court. Umpire capacity is not modelled.
+// they're expected to end, then the remaining queue (category order → set
+// → round → bracket → match code) is assigned greedily to the earliest-free
+// court among the category's courts (all of them unless it picked some).
+// A category playing its pools in sets (bracketSets.js) also never leaves a
+// court idle waiting for resting players while one of its later matches is
+// ready. Umpire capacity is not modelled.
 
 const MIN = 60000;
 const DEFAULT_MATCH_MINUTES = 18;
@@ -41,16 +45,25 @@ function parseYmd(ymd) {
   return new Date(y, m - 1, d).getTime();
 }
 
-// The earliest a category assigned to a specific tournament day can start —
-// that day's local midnight, or its planned clock time when a daily start
-// time is set. A category with no day assignment has no floor at all (null),
-// preserving the original single-day behavior exactly.
-function dayFloorMs(ymd, dailyStartTime) {
-  if (!ymd) return null;
-  const day = parseYmd(ymd);
-  if (!dailyStartTime) return day;
-  const [hh, mm] = dailyStartTime.split(':').map(Number);
-  return day + (hh * 60 + (mm || 0)) * MIN;
+const clockMs = (time) => {
+  const [hh, mm] = time.split(':').map(Number);
+  return (hh * 60 + (mm || 0)) * MIN;
+};
+
+// The earliest a category can start. A category assigned to a tournament
+// day: that day at its own start time, else the event's daily start time,
+// else midnight. A category with its own start time but no day: that time
+// on the event's current day (today, or the first day before it starts).
+// Neither: no floor at all (null), the original single-day behavior.
+function categoryFloorMs(category, event, nowMs) {
+  const time = category?.start_time || event?.daily_start_time;
+  if (category?.scheduled_date) {
+    const day = parseYmd(category.scheduled_date);
+    return time ? day + clockMs(time) : day;
+  }
+  if (!category?.start_time) return null;
+  const first = event?.start_date ? parseYmd(event.start_date) : 0;
+  return Math.max(localDayStart(nowMs), first) + clockMs(category.start_time);
 }
 
 // True once the event's last day is behind us. An event with no dates is
@@ -66,16 +79,16 @@ export function eventIsOver(event, nowMs) {
 export function plannedStartMs(event, nowMs) {
   const time = event?.daily_start_time;
   if (!time || eventIsOver(event, nowMs)) return null;
-  const [hh, mm] = time.split(':').map(Number);
   const today = localDayStart(nowMs);
   const first = event.start_date ? parseYmd(event.start_date) : today;
   const day = Math.max(today, first);
-  return day + (hh * 60 + (mm || 0)) * MIN;
+  return day + clockMs(time);
 }
 
 function queueOrder(a, b) {
   return (
     a.categoryOrder - b.categoryOrder ||
+    a.setIndex - b.setIndex ||
     a.roundNumber - b.roundNumber ||
     (a.bracketLetter || '').localeCompare(b.bracketLetter || '') ||
     compareMatchCode(a.matchCode, b.matchCode) ||
@@ -89,28 +102,63 @@ function recordRoundEnd(roundEnds, item, endMs) {
   roundEnds.set(item.categoryId, ends);
 }
 
-// Greedy in-order assignment onto `courtCount` courts. `items` are already
-// sorted; `courtFree` seeds each court's free-at time (mutated); `teamFree`
-// maps team id → ms; `roundEnds` (categoryId → Map(round → latest end)) can
-// be seeded with matches already on court. Returns Map(key → { startMs,
-// endMs, court }).
+// The earliest-free court among an item's courts.
+function earliestCourt(courtFree, slots) {
+  let slot = slots[0];
+  for (const i of slots) if (courtFree[i] < courtFree[slot]) slot = i;
+  return slot;
+}
+
+// When the item could start on `slot`: once the court, both teams and the
+// category's floor allow it — and, for a projected knockout stage, once
+// every earlier round of its category has finished (stage matches within a
+// round run in parallel).
+function readyAt(item, courtFreeAt, teamFree, roundEnds) {
+  let start = courtFreeAt;
+  if (item.teamAId) start = Math.max(start, teamFree.get(item.teamAId) || 0);
+  if (item.teamBId) start = Math.max(start, teamFree.get(item.teamBId) || 0);
+  if (item.dayFloorMs != null) start = Math.max(start, item.dayFloorMs);
+  if (item.projected) {
+    const ends = roundEnds.get(item.categoryId) || new Map();
+    for (const [round, endMs] of ends) if (round < item.roundNumber) start = Math.max(start, endMs);
+  }
+  return start;
+}
+
+// A category playing in sets keeps its courts busy: if the next match in
+// line would leave the court idle while its players rest, the first later
+// real match of the same category that's ready to go takes the court
+// instead — even one from the next set. A team never jumps ahead of its own
+// earlier match. Returns that match's index in `queue`, or 0.
+function rollingPick(queue, slot, courtFree, teamFree, roundEnds) {
+  const head = queue[0];
+  if (!head.rolling || head.projected) return 0;
+  const free = courtFree[slot];
+  if (readyAt(head, free, teamFree, roundEnds) <= free) return 0;
+  const waiting = new Set([head.teamAId, head.teamBId]);
+  for (let j = 1; j < queue.length; j++) {
+    const item = queue[j];
+    if (item.categoryId === head.categoryId) {
+      const clear = !waiting.has(item.teamAId) && !waiting.has(item.teamBId);
+      if (clear && !item.projected && item.courtSlots === head.courtSlots && readyAt(item, free, teamFree, roundEnds) <= free) return j;
+    }
+    waiting.add(item.teamAId);
+    waiting.add(item.teamBId);
+  }
+  return 0;
+}
+
+// Greedy in-order assignment. `items` are already sorted; `courtFree` seeds
+// each court's free-at time (mutated); `teamFree` maps team id → ms;
+// `roundEnds` (categoryId → Map(round → latest end)) can be seeded with
+// matches already on court. Returns Map(key → { startMs, endMs, court }).
 function simulate(items, courtFree, teamFree, minutesFor, roundEnds = new Map()) {
   const placed = new Map();
-  for (const item of items) {
-    let slot = 0;
-    for (let i = 1; i < courtFree.length; i++) if (courtFree[i] < courtFree[slot]) slot = i;
-    let start = courtFree[slot];
-    if (item.teamAId) start = Math.max(start, teamFree.get(item.teamAId) || 0);
-    if (item.teamBId) start = Math.max(start, teamFree.get(item.teamBId) || 0);
-    // A category assigned to a specific tournament day can't start before
-    // that day begins, even if its court/teams were free earlier.
-    if (item.dayFloorMs != null) start = Math.max(start, item.dayFloorMs);
-    // A projected knockout stage can't begin until every earlier round of
-    // its category has finished (stage matches within a round run in parallel).
-    if (item.projected) {
-      const ends = roundEnds.get(item.categoryId) || new Map();
-      for (const [round, endMs] of ends) if (round < item.roundNumber) start = Math.max(start, endMs);
-    }
+  const queue = [...items];
+  while (queue.length) {
+    const slot = earliestCourt(courtFree, queue[0].courtSlots);
+    const [item] = queue.splice(rollingPick(queue, slot, courtFree, teamFree, roundEnds), 1);
+    const start = readyAt(item, courtFree[slot], teamFree, roundEnds);
     const end = start + minutesFor(item) * MIN;
     courtFree[slot] = end;
     if (item.teamAId) teamFree.set(item.teamAId, end);
@@ -141,15 +189,25 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
   const perMatch = new Map();
   const nominal = new Map();
   const dayFloorByCategory = new Map();
+  const courtSlotsByCategory = new Map();
   for (const c of categories) {
     nominal.set(c.id, nominalMinutes(c, event));
     perMatch.set(c.id, learnedMinutes(matchesByCategory.get(c.id) || []) ?? nominal.get(c.id));
-    dayFloorByCategory.set(c.id, dayFloorMs(c.scheduled_date, event?.daily_start_time));
+    dayFloorByCategory.set(c.id, categoryFloorMs(c, event, now));
+    courtSlotsByCategory.set(
+      c.id,
+      categoryCourts(c, { ...event, num_courts: courtCount, entitlement_courts: null }).map((n) => n - 1)
+    );
   }
 
   const items = [];
   for (const c of categories) {
     const catMatches = matchesByCategory.get(c.id) || [];
+    const letters = poolLetters(catMatches);
+    const shared = {
+      courtSlots: courtSlotsByCategory.get(c.id),
+      rolling: setsEnabled(c),
+    };
     let maxRound = 0;
     for (const m of catMatches) {
       maxRound = Math.max(maxRound, m.round_number || 0);
@@ -162,6 +220,7 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
         categoryId: c.id,
         categoryName: c.name,
         categoryOrder: c.order_index ?? 0,
+        setIndex: bracketSetOf(c, m.bracket_letter, letters),
         roundNumber: m.round_number || 0,
         bracketLetter: m.bracket_letter,
         matchCode: m.match_code,
@@ -172,6 +231,7 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
         teamBId: m.team_b_id,
         teamA: m.team_a || null,
         teamB: m.team_b || null,
+        ...shared,
       });
     }
     // Knockout stages that haven't been generated yet are projected after
@@ -195,6 +255,7 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
             categoryId: c.id,
             categoryName: c.name,
             categoryOrder: c.order_index ?? 0,
+            setIndex: bracketSetOf(c, 'PO', letters),
             roundNumber: round,
             bracketLetter: 'PO',
             matchCode: `${levelIndex}-${String(n).padStart(2, '0')}`,
@@ -207,6 +268,7 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
             teamBId: null,
             teamA: null,
             teamB: null,
+            ...shared,
           });
         }
       });
@@ -227,7 +289,12 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
   const startedToday = (i) => i.match?.started_at && new Date(i.match.started_at).getTime() >= todayStart;
   const todaysItems = items.filter((i) => (i.status === 'completed' ? finishedMs(i.match) >= todayStart : !i.match?.started_at || startedToday(i)));
   const startedTimes = todaysItems.filter(startedToday).map((i) => new Date(i.match.started_at).getTime());
-  const baseAnchor = planned ?? (startedTimes.length ? Math.min(...startedTimes) : null);
+  // No event-wide start time: the earliest category start time set for today.
+  const todaysFloors = categories
+    .filter((c) => c.start_time)
+    .map((c) => dayFloorByCategory.get(c.id))
+    .filter((f) => f != null && localDayStart(f) === todayStart);
+  const baseAnchor = planned ?? (todaysFloors.length ? Math.min(...todaysFloors) : startedTimes.length ? Math.min(...startedTimes) : null);
   const baseline = baseAnchor == null ? null : simulate(todaysItems, new Array(courtCount).fill(baseAnchor), new Map(), (i) => nominal.get(i.categoryId));
 
   // ---- Live estimate ------------------------------------------------------

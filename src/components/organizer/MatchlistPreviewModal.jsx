@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ListChecks, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronDown, ListChecks, Sparkles } from 'lucide-react';
 import Modal from '../ui/Modal';
+import CategoryPlayOrderFields from './CategoryPlayOrderFields';
+import { bracketSetOf, playOrderSummary, poolLetters, setsEnabled } from '../../utils/bracketSets';
 import { listMatchesForCategory, planMatchListForCategory } from '../../data/bracketsApi';
 import { MATCH_STATUS, expectedRoundRobin, matchCounts, progressLabel } from '../../utils/scheduling';
 import { resultTag, teamLabel } from '../../utils/match';
@@ -20,9 +22,14 @@ import { resultTag, teamLabel } from '../../utils/match';
 // canceled matches don't count at all). A doubles pair is one row —
 // partners are never counted separately. A custom games-per-team bracket
 // shows Target vs Generated, with a notice when teams × target is odd.
-export default function MatchlistPreviewModal({ category, generating, onGenerate, onClose }) {
+//
+// With `event` and `onCategoryChange`, a "Play order" panel on top sets the
+// category's start time, courts and brackets-at-a-time (see
+// CategoryPlayOrderFields) — saved straight away, before or after generating.
+export default function MatchlistPreviewModal({ category, event, onCategoryChange, generating, onGenerate, onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [playOrderOpen, setPlayOrderOpen] = useState(Boolean(onGenerate));
 
   useEffect(() => {
     let cancelled = false;
@@ -85,6 +92,11 @@ export default function MatchlistPreviewModal({ category, generating, onGenerate
     return { sections, teamById, byTeam, total, completed, teamCount: p.teams.length };
   }, [data]);
 
+  const letters = useMemo(() => poolLetters(plan?.brackets || []), [plan]);
+  const showSets = setsEnabled(category) && letters.length > category.brackets_at_once;
+  const canEditPlayOrder = Boolean(event && onCategoryChange) && isRR;
+  const summary = canEditPlayOrder ? playOrderSummary(category, event, letters) : null;
+
   return (
     <Modal open onClose={onClose} title="Matchlist Preview" icon={ListChecks} maxWidth="max-w-3xl">
       {error ? (
@@ -130,10 +142,39 @@ export default function MatchlistPreviewModal({ category, generating, onGenerate
             </p>
           </div>
 
+          {canEditPlayOrder && (
+            <section className="rounded-2xl border border-brand-100 bg-brand-50/30">
+              <button
+                type="button"
+                onClick={() => setPlayOrderOpen((v) => !v)}
+                aria-expanded={playOrderOpen}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+              >
+                <span className="min-w-0">
+                  <span className="block font-display text-sm font-bold text-ink-900">Play order</span>
+                  <span className="block truncate text-xs text-ink-500">{summary || 'All brackets round by round, on all courts'}</span>
+                </span>
+                <ChevronDown size={16} className={`shrink-0 text-ink-400 transition-transform ${playOrderOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {playOrderOpen && (
+                <div className="border-t border-brand-100 px-4 py-4">
+                  <CategoryPlayOrderFields category={category} event={event} letters={letters} onChange={onCategoryChange} />
+                </div>
+              )}
+            </section>
+          )}
+
           {view.sections.map(({ bracket, teams, rounds, games, total, completed, target, generatedMin, generatedMax, seByes, skipped }) => (
             <section key={bracket.id} className="rounded-2xl border border-ink-100">
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-100 bg-ink-50/60 px-4 py-3">
-                <h4 className="font-display text-sm font-bold text-ink-900">Bracket {bracket.letter}</h4>
+                <h4 className="flex items-center gap-2 font-display text-sm font-bold text-ink-900">
+                  Bracket {bracket.letter}
+                  {showSets && (
+                    <span className="rounded-full bg-brand-50 px-2 py-0.5 font-sans text-[11px] font-bold text-brand-700">
+                      Set {bracketSetOf(category, bracket.letter, letters) + 1}
+                    </span>
+                  )}
+                </h4>
                 <p className="text-xs font-semibold text-ink-500">
                   {teams.length} {teams.length === 1 ? 'team' : 'teams'}
                   {target != null && ` · Target: ${target} games/team`}

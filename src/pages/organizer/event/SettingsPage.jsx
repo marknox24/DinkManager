@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CalendarDays, Check, Coins, Copy, Files, LayoutGrid, Lock, MessageCircleQuestion, Plus, RefreshCw, Send, Shuffle, Sparkles, Trash2, Users } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, ChevronDown, Coins, Copy, Files, LayoutGrid, Lock, MessageCircleQuestion, Plus, RefreshCw, Send, Shuffle, Sparkles, Trash2, Users } from 'lucide-react';
 import { deleteEvent, duplicateEvent, getPendingPlanRequestForEvent, listCategories, regenerateShareToken, setEventVisibility, updateCategory, updateEvent } from '../../../data/eventsApi';
 import { addChangeRequestMessage, listChangeRequestMessages, listMyChangeRequests } from '../../../data/changeRequestsApi';
 import { CURRENCIES, COURT_TYPES } from '../../../data/constants';
@@ -17,6 +17,8 @@ import ContactAdminModal from '../../../components/organizer/ContactAdminModal';
 import Select from '../../../components/ui/Select';
 import Switch from '../../../components/ui/Switch';
 import Tabs from '../../../components/ui/Tabs';
+import CategoryPlayOrderFields from '../../../components/organizer/CategoryPlayOrderFields';
+import { playOrderSummary } from '../../../utils/bracketSets';
 
 function parseYmd(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -330,6 +332,10 @@ export default function SettingsPage() {
   // than an absence, so a category always has exactly one visibly-selected
   // state. `ymd` is null for "Any day", which the Match Schedule treats as
   // unassigned (continuous scheduling) — see utils/timetable.js's dayFloorMs.
+  // Which category's play order (start time, courts, sets) is open below.
+  const [playOrderOpenId, setPlayOrderOpenId] = useState(null);
+  const patchCategory = (id, patch) => setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+
   const setCategoryDay = async (category, ymd) => {
     if (category.scheduled_date === ymd) return;
     setCategories((prev) => prev.map((c) => (c.id === category.id ? { ...c, scheduled_date: ymd } : c)));
@@ -768,6 +774,43 @@ export default function SettingsPage() {
                               <Plus size={13} /> {addingDay ? 'Adding…' : 'Add another day'}
                             </button>
                           )}
+                        </div>
+                      )}
+                      {categoriesLoaded && categories.length > 0 && (
+                        <div className="mt-5 flex flex-col gap-1">
+                          <div className="text-xs font-bold uppercase tracking-wide text-ink-500">
+                            Play order <span className="font-normal normal-case text-ink-400">— start time, courts, and brackets in sets for each category</span>
+                          </div>
+                          <div className="flex flex-col divide-y divide-ink-100">
+                            {categories.map((cat) => {
+                              const open = playOrderOpenId === cat.id;
+                              const summary = playOrderSummary(cat, event, []);
+                              const setsNote = cat.brackets_at_once ? `${cat.brackets_at_once} ${cat.brackets_at_once === 1 ? 'bracket' : 'brackets'} at a time` : null;
+                              return (
+                                <div key={cat.id} className="py-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPlayOrderOpenId(open ? null : cat.id)}
+                                    aria-expanded={open}
+                                    className="flex w-full items-center justify-between gap-3 text-left"
+                                  >
+                                    <span className="min-w-0">
+                                      <span className="block text-sm font-semibold text-ink-800">{cat.name}</span>
+                                      <span className="block truncate text-xs text-ink-500">
+                                        {[setsNote, summary].filter(Boolean).join(' · ') || 'All brackets round by round, on all courts'}
+                                      </span>
+                                    </span>
+                                    <ChevronDown size={16} className={`shrink-0 text-ink-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+                                  </button>
+                                  {open && (
+                                    <div className="mt-3 rounded-xl bg-ink-50/70 p-4">
+                                      <CategoryPlayOrderFields category={cat} event={event} onChange={(patch) => patchCategory(cat.id, patch)} />
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
                     </div>

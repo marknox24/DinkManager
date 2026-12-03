@@ -233,3 +233,84 @@ test('a category with no day assignment schedules continuously like before', () 
   const unassignedRow = t.rows.find((r) => r.categoryId === 'c2');
   assert.equal(unassignedRow.startMs, NOW + 20 * MIN); // queues right behind c1 on the one shared court, no day gap
 });
+
+// ---- Play order: sets, courts per category, start time per category ------
+import { planRoundRobin } from './scheduling.js';
+
+// 8 pools of 4 teams, round robin, as the Match List would generate it.
+function eightPools(categoryId) {
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+  const brackets = letters.map((letter) => ({ id: `${categoryId}-${letter}`, letter }));
+  const teams = Object.fromEntries(brackets.map((b) => [b.id, [1, 2, 3, 4].map((i) => `${b.id}-t${i}`)]));
+  return planRoundRobin(brackets, teams, false).map((r, i) => ({
+    id: `${categoryId}-m${i}`,
+    category_id: categoryId,
+    bracket_letter: r.match_code.replace(/\d+$/, ''),
+    match_code: r.match_code,
+    round_number: r.round_number,
+    status: 'scheduled',
+    team_a_id: r.team_a_id,
+    team_b_id: r.team_b_id,
+    created_at: '2026-10-01T00:00:00Z',
+  }));
+}
+const DAY_8AM = new Date(2026, 9, 10, 8, 0, 0).getTime();
+const EARLY = new Date(2026, 9, 10, 6, 0, 0).getTime();
+
+test('brackets in sets: A–C play first on the 3 courts, then D–F, then G–H, with no idle court', () => {
+  const cat = { id: 's1', name: 'Sets', order_index: 0, brackets_at_once: 3, court_numbers: [1, 2, 3], start_time: '08:00' };
+  const ms = eightPools('s1');
+  const t = buildTimetable({ event: { ...event, num_courts: 6 }, categories: [cat], matches: ms, now: EARLY });
+  const rows = t.rows.filter((r) => !r.projected);
+  const of = (letters) => rows.filter((r) => letters.includes(r.bracketLetter));
+  const first = (list) => Math.min(...list.map((r) => r.startMs));
+  const last = (list) => Math.max(...list.map((r) => r.endMs));
+
+  assert.equal(first(rows), DAY_8AM);
+  assert.ok(rows.every((r) => [1, 2, 3].includes(r.court)), 'only courts 1–3');
+  // Set 1 finishes before Set 3 starts; Set 2 starts once Set 1 is winding down.
+  assert.ok(last(of(['A', 'B', 'C'])) <= first(of(['G', 'H'])));
+  assert.ok(first(of(['D', 'E', 'F'])) >= first(of(['A', 'B', 'C'])) + 40 * MIN);
+  // Rolling: each court is busy from 8:00 to its last match with no gaps.
+  for (const court of [1, 2, 3]) {
+    const onCourt = rows.filter((r) => r.court === court).sort((a, b) => a.startMs - b.startMs);
+    assert.equal(onCourt[0].startMs, DAY_8AM);
+    onCourt.forEach((r, i) => i > 0 && assert.equal(r.startMs, onCourt[i - 1].endMs, `court ${court} gap before ${r.matchCode}`));
+  }
+  // 48 matches on 3 courts at 20 minutes = 16 slots.
+  assert.equal(last(rows), DAY_8AM + 16 * 20 * MIN);
+});
+
+test('without sets the pools stay interleaved round by round (unchanged)', () => {
+  const cat = { id: 's1', name: 'Sets', order_index: 0, court_numbers: [1, 2, 3] };
+  const t = buildTimetable({ event: { ...event, num_courts: 3 }, categories: [cat], matches: eightPools('s1'), now: DAY_8AM });
+  const firstSix = [...t.rows].sort((a, b) => a.startMs - b.startMs || a.court - b.court).slice(0, 6);
+  assert.deepEqual(
+    firstSix.map((r) => r.matchCode),
+    ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
+  );
+  const h1 = t.rows.find((r) => r.matchCode === 'H1');
+  assert.equal(h1.startMs, DAY_8AM + 80 * MIN); // 15th of the 16 round-1 matches: every pool plays round 1 first
+});
+
+test('categories on their own courts run side by side', () => {
+  const men = { id: 'men', name: 'Men', order_index: 0, court_numbers: [1, 2, 3], brackets_at_once: 3 };
+  const women = { id: 'women', name: 'Women', order_index: 1, court_numbers: [4, 5, 6] };
+  const t = buildTimetable({ event: { ...event, num_courts: 6 }, categories: [men, women], matches: [...eightPools('men'), ...eightPools('women')], now: DAY_8AM });
+  const menRows = t.rows.filter((r) => r.categoryId === 'men' && !r.projected);
+  const womenRows = t.rows.filter((r) => r.categoryId === 'women' && !r.projected);
+  assert.ok(menRows.every((r) => r.court <= 3));
+  assert.ok(womenRows.every((r) => r.court >= 4));
+  assert.equal(Math.min(...womenRows.map((r) => r.startMs)), DAY_8AM);
+  assert.equal(t.courts.filter((c) => c.next).length, 6);
+});
+
+test("a category's own start time holds its first match", () => {
+  const cat = { ...cats[0], start_time: '13:00:00' };
+  n = 0;
+  const t = buildTimetable({ event, categories: [cat, cats[1]], matches: [match({}), match({ category_id: 'c2' })], now: DAY_8AM });
+  assert.equal(byId(t, 'm1').startMs, new Date(2026, 9, 10, 13, 0, 0).getTime());
+  assert.equal(byId(t, 'm2').startMs, DAY_8AM);
+  // The baseline anchors to it too: no phantom delay.
+  assert.equal(byId(t, 'm1').delayMinutes, 0);
+});
