@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Award,
@@ -18,6 +18,7 @@ import {
   QrCode,
   ShieldCheck,
   Share2,
+  Ticket,
   Sun,
   Trophy,
   User,
@@ -33,6 +34,7 @@ import MatchScheduleView from '../../components/schedule/MatchScheduleView';
 import BracketView from '../../components/brackets/BracketView';
 import { bracketTreeApplies } from '../../utils/bracketTree';
 import QualificationPanel from '../../components/public/QualificationPanel';
+import { savedRegistrations, statusPath } from '../../utils/refunds';
 // Lazy: pulls in qrcode + html-to-image, deferred until a visitor actually
 // opens the QR modal (same reasoning as the organizer editor's Share QR).
 const ShareEventQrModal = lazy(() => import('../../components/organizer/ShareEventQrModal'));
@@ -355,6 +357,10 @@ export default function PublicEventPage() {
   const [rosterExpanded, setRosterExpanded] = useState(() => window.location.hash === '#players');
 
   const linkBase = token ? `/t/${token}` : `/e/${slug}`;
+  // Registrations made on this device (guests included), so a player can
+  // always get back to their status even when the player list is hidden.
+  const savedForEventId = event?.id;
+  const mySavedRegs = useMemo(() => (savedForEventId ? savedRegistrations(savedForEventId) : []), [savedForEventId]);
 
   useEffect(() => {
     loadPublicEventBundle(token ? { token } : { slug }, ['counts', 'sponsors'])
@@ -386,7 +392,7 @@ export default function PublicEventPage() {
         // nothing blocks it) shows their most relevant one — prefer a
         // non-denied entry over a denied one.
         regs.forEach((r) => {
-          if (!map[r.category_id] || map[r.category_id].status === 'denied') map[r.category_id] = r;
+          if (!map[r.category_id] || ['denied', 'refunded'].includes(map[r.category_id].status)) map[r.category_id] = r;
         });
         setMyRegsByCategory(map);
       })
@@ -546,6 +552,14 @@ export default function PublicEventPage() {
               <a href="#divisions" className="rounded-full bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700">
                 {event.status === 'finished' ? 'View divisions' : 'Register now'}
               </a>
+              {mySavedRegs.length > 0 && (
+                <Link
+                  to={statusPath(linkBase, mySavedRegs[0].id)}
+                  className="flex items-center gap-1.5 rounded-full bg-brand-50 px-3.5 py-2 text-xs font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-100"
+                >
+                  <Ticket size={14} /> {mySavedRegs.length === 1 ? 'My registration status' : `My registrations (${mySavedRegs.length})`}
+                </Link>
+              )}
               {slotsInfo && (
                 <div className="flex w-full items-center gap-2 sm:w-auto">
                   <span className={`text-xs font-bold ${slotsInfo.filled >= slotsInfo.total ? 'text-amber-700' : 'text-brand-700'}`}>

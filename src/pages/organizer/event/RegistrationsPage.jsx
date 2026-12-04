@@ -10,8 +10,12 @@ import {
   FileSpreadsheet,
   Lock,
   LockOpen,
+  Clock,
+  ListOrdered,
   Pencil,
   QrCode,
+  RotateCcw,
+  XCircle,
   Search,
   Shuffle,
   StickyNote,
@@ -27,6 +31,7 @@ import {
   listCategories,
   listRegistrations,
   updateCategory,
+  refundRegistration,
   updateRegistration,
   updateRegistrationStatus,
 } from '../../../data/eventsApi';
@@ -53,6 +58,8 @@ import { needsPaymentNote, reviewSummary } from '../../../utils/registrationRevi
 import AddPlayerModal from '../../../components/organizer/AddPlayerModal';
 import TransferBadge from '../../../components/organizer/TransferBadge';
 import TransferPlayerModal from '../../../components/organizer/TransferPlayerModal';
+import RefundRegistrationModal from '../../../components/organizer/RefundRegistrationModal';
+import { refundLine } from '../../../utils/refunds';
 import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/player/RegistrationStatusBadge';
 import { PLAN_LIMITS } from '../../../data/plans';
 
@@ -72,6 +79,7 @@ const STATUS_FILTERS = [
   ['approved', STATUS_LABELS.approved],
   ['waitlisted', STATUS_LABELS.waitlisted],
   ['denied', STATUS_LABELS.denied],
+  ['refunded', STATUS_LABELS.refunded],
 ];
 
 // Tooltip text for the check-in dots below — the dots carry the at-a-glance
@@ -107,6 +115,8 @@ function CategorySection({
   bracketAssignments,
   onApprove,
   onDeny,
+  onRefund,
+  onSetStatus,
   onReview,
   notesByReg,
   onEdit,
@@ -232,6 +242,18 @@ function CategorySection({
                       { label: regNotes.length ? `Notes (${regNotes.length})` : 'Add note', icon: StickyNote, onClick: () => onReview(r, 'notes') },
                       { label: 'Edit details', icon: Pencil, onClick: () => onEdit(r) },
                       ...(onTransfer && r.status === 'approved' ? [{ label: 'Transfer category', icon: ArrowLeftRight, onClick: () => onTransfer(r) }] : []),
+                      // Any status can be changed to any other (e.g. a refund made by
+                      // mistake goes back to Pending or Waitlisted). Approve and Deny
+                      // stay as row buttons; taking a placed team out of play waits
+                      // until they're removed from the bracket.
+                      ...(r.status !== 'pending'
+                        ? [{ label: 'Move to Pending', icon: Clock, onClick: () => onSetStatus(r, 'pending'), disabledReason: r.status === 'approved' ? inBracket : null, divider: true }]
+                        : []),
+                      ...(r.status !== 'waitlisted'
+                        ? [{ label: 'Move to Waiting list', icon: ListOrdered, onClick: () => onSetStatus(r, 'waitlisted'), disabledReason: r.status === 'approved' ? inBracket : null, divider: r.status === 'pending' }]
+                        : []),
+                      ...(r.status === 'refunded' ? [{ label: 'Reject', icon: XCircle, onClick: () => onSetStatus(r, 'denied') }] : []),
+                      ...(r.status !== 'refunded' ? [{ label: 'Mark refunded', icon: RotateCcw, onClick: () => onRefund(r), disabledReason: inBracket }] : []),
                       { label: 'Remove', icon: Trash2, onClick: () => onRemove(r), danger: true, divider: true, disabledReason: inBracket },
                     ];
                     const actions = (
@@ -244,7 +266,7 @@ function CategorySection({
                             <Check size={14} /> Approve
                           </button>
                         )}
-                        {r.status !== 'denied' && (
+                        {r.status !== 'denied' && r.status !== 'refunded' && (
                           <button
                             onClick={() => onDeny(r)}
                             disabled={Boolean(inBracket)}
@@ -281,6 +303,11 @@ function CategorySection({
                           )}
                           {r.address && <div className="text-xs text-ink-400">{r.address}</div>}
                           {r.club_name && <div className="text-xs text-ink-500 2xl:hidden">{r.club_name}</div>}
+                          {r.refunded_at && refundLine(r, cat.fee_currency) && (
+                            <div className={`mt-1 flex items-center gap-1 text-xs ${r.status === 'refunded' ? 'font-semibold text-slate-600' : 'text-ink-400'}`}>
+                              <RotateCcw size={11} className="shrink-0" /> {r.status === 'refunded' ? 'Refunded' : 'Previously refunded'} {refundLine(r, cat.fee_currency)}
+                            </div>
+                          )}
                           {regNotes.length > 0 && (
                             <button
                               type="button"
@@ -333,6 +360,7 @@ export default function RegistrationsPage() {
   const [bracketAssignments, setBracketAssignments] = useState({});
   const [transfersByReg, setTransfersByReg] = useState({});
   const [transferReg, setTransferReg] = useState(null);
+  const [refundReg, setRefundReg] = useState(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
@@ -454,6 +482,24 @@ export default function RegistrationsPage() {
       setRegistrations((prev) => prev.map((r) => (r.id === reg.id ? { ...r, status } : r)));
       const act = await listActivity(eventId);
       setActivity(act);
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
+  const openRefund = (reg) => {
+    if (blockIfLocked() || blockIfOffline()) return;
+    setRefundReg(reg);
+  };
+
+  const confirmRefund = async ({ amount, note }) => {
+    const reg = refundReg;
+    try {
+      const saved = await refundRegistration(reg.id, { amount, note });
+      setRegistrations((prev) => prev.map((r) => (r.id === reg.id ? { ...r, ...saved } : r)));
+      setRefundReg(null);
+      pushToast(`${reg.player_name}${reg.player2_name ? ` & ${reg.player2_name}` : ''} marked refunded`, 'success');
+      setActivity(await listActivity(eventId));
     } catch (e) {
       pushToast(e.message, 'error');
     }
@@ -611,7 +657,7 @@ export default function RegistrationsPage() {
   // filters themselves, as before) so "Pending (3)" means pending within it.
   const statusCounts = useMemo(() => {
     const inRange = dateRange.from ? registrations.filter(inDateRange) : registrations;
-    const counts = { all: inRange.length, pending: 0, approved: 0, waitlisted: 0, denied: 0 };
+    const counts = { all: inRange.length, pending: 0, approved: 0, waitlisted: 0, denied: 0, refunded: 0 };
     inRange.forEach((r) => {
       if (counts[r.status] != null) counts[r.status] += 1;
     });
@@ -750,6 +796,8 @@ export default function RegistrationsPage() {
                     bracketAssignments={bracketAssignments}
                     onApprove={(r) => setStatus(r, 'approved')}
                     onDeny={(r) => setStatus(r, 'denied')}
+                    onRefund={openRefund}
+                    onSetStatus={setStatus}
                     onReview={(r, tab) => setReviewing({ id: r.id, tab })}
                     notesByReg={notesByReg}
                     onEdit={setEditingReg}
@@ -818,6 +866,15 @@ export default function RegistrationsPage() {
         </Suspense>
       )}
 
+      {refundReg && (
+        <RefundRegistrationModal
+          registration={refundReg}
+          category={categories.find((c) => c.id === refundReg.category_id)}
+          onConfirm={confirmRefund}
+          onClose={() => setRefundReg(null)}
+        />
+      )}
+
       {downloadModalOpen && (
         <Suspense fallback={null}>
           <DownloadRegistrationsModal
@@ -835,7 +892,7 @@ export default function RegistrationsPage() {
           registration={reviewingReg}
           categoryName={categories.find((c) => c.id === reviewingReg.category_id)?.name}
           onApprove={reviewingReg.status !== 'approved' ? (r) => setStatus(r, 'approved') : null}
-          onDeny={reviewingReg.status !== 'denied' ? (r) => setStatus(r, 'denied') : null}
+          onDeny={reviewingReg.status !== 'denied' && reviewingReg.status !== 'refunded' ? (r) => setStatus(r, 'denied') : null}
           denyBlockedReason={bracketAssignments[reviewingReg.id] ? 'Already placed in a bracket — remove them from the bracket first' : null}
           notes={{
             list: notesByReg[reviewingReg.id] || [],

@@ -44,6 +44,7 @@ const RegistrationsPage = lazy(() => import('./pages/organizer/event/Registratio
 const CheckInManagePage = lazy(() => import('./pages/organizer/event/CheckInManagePage'));
 const BracketsPage = lazy(() => import('./pages/organizer/event/BracketsPage'));
 const MatchListPage = lazy(() => import('./pages/organizer/event/MatchListPage'));
+const RegistrationStatusPage = lazy(() => import('./pages/public/RegistrationStatusPage'));
 const TransfersPage = lazy(() => import('./pages/organizer/event/TransfersPage'));
 const MatchSchedulePage = lazy(() => import('./pages/organizer/event/MatchSchedulePage'));
 const PreviewSetupPage = lazy(() => import('./pages/organizer/event/PreviewSetupPage'));
@@ -265,11 +266,13 @@ function AppRoutes() {
 
         <Route path="/e/:slug" element={<RequireSupabase><PublicEventPage /></RequireSupabase>} />
         <Route path="/e/:slug/register" element={<RequireSupabase><RegisterPage /></RequireSupabase>} />
+        <Route path="/e/:slug/status/:registrationId" element={<RequireSupabase><RegistrationStatusPage /></RequireSupabase>} />
         <Route path="/e/:slug/checkin" element={<RequireSupabase><CheckInPage /></RequireSupabase>} />
         {/* Private events' secret share link — mirrors the /e/:slug pair above
             but resolves via share_token instead of slug. */}
         <Route path="/t/:token" element={<RequireSupabase><PublicEventPage /></RequireSupabase>} />
         <Route path="/t/:token/register" element={<RequireSupabase><RegisterPage /></RequireSupabase>} />
+        <Route path="/t/:token/status/:registrationId" element={<RequireSupabase><RegistrationStatusPage /></RequireSupabase>} />
         <Route path="/tournaments" element={<RequireSupabase><DiscoverTournamentsPage /></RequireSupabase>} />
         <Route path="/subscribe/:plan" element={<RequireSupabase><SubscribePage /></RequireSupabase>} />
 

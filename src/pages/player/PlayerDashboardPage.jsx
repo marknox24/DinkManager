@@ -21,6 +21,7 @@ const STATUS_FILTERS = [
   ['approved', 'Confirmed'],
   ['waitlisted', 'Waitlisted'],
   ['denied', 'Rejected'],
+  ['refunded', 'Refunded'],
 ];
 
 function teamLabel(reg) {
@@ -86,7 +87,7 @@ export default function PlayerDashboardPage() {
   const browseEvents = (availableEvents || []).slice(0, 3);
 
   const statusCounts = useMemo(() => {
-    const counts = { all: (registrations || []).length, pending: 0, approved: 0, waitlisted: 0, denied: 0 };
+    const counts = { all: (registrations || []).length, pending: 0, approved: 0, waitlisted: 0, denied: 0, refunded: 0 };
     (registrations || []).forEach((r) => {
       if (counts[r.status] != null) counts[r.status] += 1;
     });

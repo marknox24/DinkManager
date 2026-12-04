@@ -7,6 +7,7 @@ const STATUS_STYLES = {
   approved: 'bg-brand-100 text-brand-700',
   denied: 'bg-rose-100 text-rose-600',
   waitlisted: 'bg-violet-100 text-violet-700',
+  refunded: 'bg-slate-200 text-slate-700',
 };
 
 export const STATUS_LABELS = {
@@ -14,6 +15,7 @@ export const STATUS_LABELS = {
   approved: 'Confirmed',
   denied: 'Rejected',
   waitlisted: 'Waitlisted',
+  refunded: 'Refunded',
 };
 
 export default function RegistrationStatusBadge({ status }) {

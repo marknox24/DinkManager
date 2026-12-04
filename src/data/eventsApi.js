@@ -456,6 +456,23 @@ export async function updateRegistrationStatus(registrationId, status) {
   return data;
 }
 
+// Refunded = out of the category (frees the slot) but kept on record.
+// Moving it back (Approve) keeps these fields as history.
+export async function refundRegistration(registrationId, { amount = null, note = null } = {}) {
+  const patch = { status: 'refunded', refund_amount: amount, refund_note: note, refunded_at: new Date().toISOString() };
+  const { data, error } = await supabase.from('registrations').update(patch).eq('id', registrationId).select().single();
+  if (error) throw error;
+  return data;
+}
+
+// A player's own registration status by id (the private link they got
+// after registering). Null when not found.
+export async function getRegistrationStatus(registrationId) {
+  const { data, error } = await supabase.rpc('registration_status', { p_id: registrationId });
+  if (error) throw error;
+  return data?.[0] || null;
+}
+
 export async function updateRegistration(registrationId, patch) {
   const { data, error } = await supabase.from('registrations').update(patch).eq('id', registrationId).select('*, categories(name)').single();
   if (error) throw error;
@@ -662,14 +679,21 @@ export async function deleteEarning(earningId) {
 export async function getRegistrationEarnings(eventId) {
   const [{ data: cats, error: catErr }, { data: regs, error: regErr }] = await Promise.all([
     supabase.from('categories').select('id, name, fee_amount, fee_currency').eq('event_id', eventId),
-    supabase.from('registrations').select('category_id, status').eq('event_id', eventId),
+    supabase.from('registrations').select('category_id, status, refund_amount').eq('event_id', eventId),
   ]);
   if (catErr) throw catErr;
   if (regErr) throw regErr;
 
   const approvedCounts = {};
+  const refunded = {};
   regs.forEach((r) => {
     if (r.status === 'approved') approvedCounts[r.category_id] = (approvedCounts[r.category_id] || 0) + 1;
+    // Refunded players aren't revenue; shown separately for the record.
+    if (r.status === 'refunded') {
+      const x = (refunded[r.category_id] ||= { count: 0, amount: 0 });
+      x.count += 1;
+      x.amount += Number(r.refund_amount) || 0;
+    }
   });
 
   return cats.map((c) => ({
@@ -679,6 +703,8 @@ export async function getRegistrationEarnings(eventId) {
     fee_currency: c.fee_currency,
     approved_count: approvedCounts[c.id] || 0,
     total: (approvedCounts[c.id] || 0) * (Number(c.fee_amount) || 0),
+    refunded_count: refunded[c.id]?.count || 0,
+    refunded_amount: Math.round((refunded[c.id]?.amount || 0) * 100) / 100,
   }));
 }
 

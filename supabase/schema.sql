@@ -1223,7 +1223,7 @@ create table if not exists registrations (
   question_to_organizer text,
   custom_field_values jsonb not null default '{}',
   photo_path text,
-  status text not null default 'pending' check (status in ('pending', 'approved', 'denied', 'waitlisted')),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'denied', 'waitlisted', 'refunded')),
   created_at timestamptz not null default now()
 );
 
@@ -1383,7 +1383,7 @@ begin
   from registrations r
   where r.category_id = new.category_id
     and r.id <> new.id
-    and r.status <> 'denied'
+    and r.status not in ('denied', 'refunded')
     and (
       lower(trim(r.player_name)) = lower(trim(new.player_name))
       or (new.player2_name is not null and lower(trim(r.player_name)) = lower(trim(new.player2_name)))
@@ -1577,7 +1577,7 @@ as $$
   where e.id = p_event_id
     and e.is_published = true
     and e.show_public_roster
-    and r.status <> 'denied'
+    and r.status not in ('denied', 'refunded')
     and (p_category_id is null or r.category_id = p_category_id)
   order by r.created_at desc;
 $$;
@@ -1640,6 +1640,7 @@ begin
         when 'approved' then 'approved'
         when 'denied' then 'denied'
         when 'waitlisted' then 'moved to the waiting list'
+        when 'refunded' then 'refunded'
         else new.status
       end);
 
@@ -1657,6 +1658,7 @@ begin
           when 'approved' then 'confirmed'
           when 'denied' then 'rejected'
           when 'waitlisted' then 'waitlisted'
+          when 'refunded' then 'refunded'
           else new.status
         end || '.',
         new.status);
@@ -1764,7 +1766,7 @@ begin
   insert into player_notifications (player_id, event_id, kind, message)
   select distinct r.player_id, new.id, v_kind, v_message
   from registrations r
-  where r.event_id = new.id and r.player_id is not null and r.status <> 'denied';
+  where r.event_id = new.id and r.player_id is not null and r.status not in ('denied', 'refunded');
 
   return new;
 end;
@@ -4476,6 +4478,51 @@ grant execute on function sync_clear_result(uuid, uuid, uuid, timestamptz) to au
 -- singles. src/utils/socialProfile.js tidies and checks them on the form.
 alter table registrations add column if not exists player_social_url text;
 alter table registrations add column if not exists player2_social_url text;
+
+-- Refunded: the organizer paid the player back and they're out of the
+-- category, but the row is kept (own tab on the Registrations page) instead
+-- of being removed. Treated like 'denied' by the roster, duplicate check and
+-- slot count. The refund details are organizer-only: anon's column grant
+-- on registrations doesn't include them.
+alter table registrations drop constraint if exists registrations_status_check;
+alter table registrations add constraint registrations_status_check
+  check (status in ('pending', 'approved', 'denied', 'waitlisted', 'refunded'));
+alter table registrations add column if not exists refund_amount numeric(10,2);
+alter table registrations add column if not exists refunded_at timestamptz;
+alter table registrations add column if not exists refund_note text;
+
+-- A player's own status, by registration id, for the "Check your status"
+-- link shown after registering (guests have no account to sign in with).
+-- The id is a random UUID only the registrant was given, so it works as
+-- the secret; this returns that one row's names/category/status and
+-- nothing else (no email, phone, photo or refund amount), and works even
+-- when the public player list is turned off. One primary-key lookup.
+create or replace function registration_status(p_id uuid)
+returns table (
+  id uuid,
+  player_name text,
+  player2_name text,
+  category_name text,
+  event_name text,
+  event_slug text,
+  status text,
+  created_at timestamptz,
+  refunded_at timestamptz
+)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select r.id, r.player_name, r.player2_name, c.name, e.name, e.slug, r.status, r.created_at, r.refunded_at
+  from registrations r
+  join events e on e.id = r.event_id
+  left join categories c on c.id = r.category_id
+  where r.id = p_id and e.is_published = true;
+$$;
+
+revoke all on function registration_status(uuid) from public;
+grant execute on function registration_status(uuid) to anon, authenticated;
 alter table registrations drop constraint if exists registrations_social_url_length;
 alter table registrations add constraint registrations_social_url_length
   check (char_length(coalesce(player_social_url, '')) <= 500 and char_length(coalesce(player2_social_url, '')) <= 500);

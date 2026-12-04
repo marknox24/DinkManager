@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, IdCard, Loader2, Receipt, UploadCloud, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, IdCard, Loader2, Receipt, UploadCloud, Users } from 'lucide-react';
 import {
   getEventMediaUrl,
   getPublicEventRoster,
@@ -21,6 +21,8 @@ import ProfileLinkField from '../../components/ui/ProfileLinkField';
 import QualificationPanel from '../../components/public/QualificationPanel';
 import { renderRichText } from '../../utils/richText';
 import { isValidProfileUrl, normalizeProfileUrl } from '../../utils/socialProfile';
+import { rememberRegistration, statusPath } from '../../utils/refunds';
+import { copyToClipboard } from '../../utils/clipboard';
 
 // Organizers use the link to look into a player's history, which they can't
 // do on a private profile. When the event requires the link, the notice says
@@ -66,6 +68,9 @@ export default function RegisterPage() {
   const [rawStep, setStep] = useState(searchParams.get('category') ? 1 : 0);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  // The new registration's id, made here so the player gets a private
+  // status link without the (anonymous) insert having to read the row back.
+  const [registrationId, setRegistrationId] = useState(null);
 
   const [categoryId, setCategoryId] = useState(searchParams.get('category') || '');
   const [player1Name, setPlayer1Name] = useState('');
@@ -222,8 +227,10 @@ export default function RegisterPage() {
 
   const handleSubmit = async () => {
     setSubmitting(true);
+    const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : null;
     try {
       await submitRegistration({
+        ...(id ? { id } : {}),
         event_id: event.id,
         category_id: categoryId,
         player_name: player1Name.trim(),
@@ -241,6 +248,16 @@ export default function RegisterPage() {
         payment_proof_path: isWaitlist ? null : paymentProofPath,
       });
       noteRosterChanged(event.id);
+      if (id) {
+        setRegistrationId(id);
+        rememberRegistration({
+          id,
+          eventId: event.id,
+          linkBase,
+          categoryName: selectedCategory?.name || '',
+          names: `${player1Name.trim()}${isDoubles && player2Name.trim() ? ` & ${player2Name.trim()}` : ''}`,
+        });
+      }
       setSubmitted(true);
     } catch (e) {
       pushToast(e.message, 'error');
@@ -342,6 +359,30 @@ export default function RegisterPage() {
               ? 'No payment needed now. The organizer will contact you if a spot opens up.'
               : 'The organizer will review your registration and confirm your spot.'}
           </p>
+          {registrationId && (
+            <div className="mt-5 rounded-2xl bg-brand-50 p-4 text-left ring-1 ring-brand-100">
+              <p className="text-sm font-bold text-ink-900">Check your status anytime</p>
+              <p className="mt-0.5 text-xs text-ink-600">Save this link. It shows if you’re confirmed, waitlisted or refunded, even if the player list is hidden.</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <Link
+                  to={statusPath(linkBase, registrationId)}
+                  className="rounded-full bg-brand-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-700"
+                >
+                  View my status
+                </Link>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyToClipboard(`${window.location.origin}${statusPath(linkBase, registrationId)}`);
+                    pushToast(ok ? 'Status link copied' : 'Could not copy the link', ok ? 'success' : 'error');
+                  }}
+                  className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-ink-700 ring-1 ring-ink-200 transition hover:bg-ink-50"
+                >
+                  <Copy size={13} /> Copy link
+                </button>
+              </div>
+            </div>
+          )}
           <Link to={linkBase} className="mt-5 inline-block text-sm font-semibold text-brand-600">
             ← Back to event page
           </Link>

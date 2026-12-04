@@ -117,6 +117,10 @@ export default function AccountingPage() {
   };
 
   const totalExpenses = useMemo(() => (expenses || []).reduce((sum, e) => sum + Number(e.amount), 0), [expenses]);
+  const refundedTotals = useMemo(
+    () => registrationEarnings.reduce((t, r) => ({ count: t.count + (r.refunded_count || 0), amount: t.amount + (r.refunded_amount || 0) }), { count: 0, amount: 0 }),
+    [registrationEarnings]
+  );
   const totalRegistrationEarnings = useMemo(() => registrationEarnings.reduce((sum, r) => sum + r.total, 0), [registrationEarnings]);
   const totalManualEarnings = useMemo(() => (earnings || []).reduce((sum, e) => sum + Number(e.amount), 0), [earnings]);
   const totalSponsorship = useMemo(() => sponsors.reduce((sum, s) => sum + Number(s.amount), 0), [sponsors]);
@@ -426,6 +430,14 @@ export default function AccountingPage() {
                           ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+                {refundedTotals.count > 0 && (
+                  <div className="flex items-center justify-between gap-3 border-t border-ink-100 bg-slate-50 px-5 py-2.5 text-xs">
+                    <span className="font-semibold text-slate-600">
+                      Refunded · {refundedTotals.count} {refundedTotals.count === 1 ? 'registration' : 'registrations'} (not counted above)
+                    </span>
+                    <span className="font-mono font-bold text-slate-700">{money(refundedTotals.amount)}</span>
                   </div>
                 )}
               </div>
