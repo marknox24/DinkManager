@@ -6,6 +6,8 @@ import { MoreHorizontal } from 'lucide-react';
 // registration cards clip their content (overflow-hidden), and it scales in
 // from the corner nearest its trigger.
 // items: [{ label, icon, onClick, danger?, disabledReason?, divider? }]
+const MENU_WIDTH = 208; // w-52
+
 export default function RowActionsMenu({ items, label = 'More actions' }) {
   const [pos, setPos] = useState(null);
   const triggerRef = useRef(null);
@@ -17,12 +19,20 @@ export default function RowActionsMenu({ items, label = 'More actions' }) {
     if (pos) return close();
     const rect = triggerRef.current.getBoundingClientRect();
     const menuHeight = 44 * items.length + 16;
-    const openUp = rect.bottom + menuHeight > window.innerHeight - 8;
+    const spaceBelow = window.innerHeight - rect.bottom - 14;
+    const spaceAbove = rect.top - 14;
+    // Open downward when it fits (or when there's more room below).
+    const openUp = menuHeight > spaceBelow && spaceAbove > spaceBelow;
+    // Right-aligned to the trigger, unless that would push it off the left
+    // edge (the ⋯ sits at the left of a row on phones): then left-aligned.
+    const alignLeft = rect.right < MENU_WIDTH + 8;
     setPos({
-      right: Math.max(8, window.innerWidth - rect.right),
+      right: alignLeft ? undefined : Math.max(8, window.innerWidth - rect.right),
+      left: alignLeft ? Math.max(8, Math.min(rect.left, window.innerWidth - MENU_WIDTH - 8)) : undefined,
       top: openUp ? undefined : rect.bottom + 6,
       bottom: openUp ? window.innerHeight - rect.top + 6 : undefined,
-      origin: openUp ? 'bottom right' : 'top right',
+      maxHeight: Math.max(160, openUp ? spaceAbove : spaceBelow),
+      origin: `${openUp ? 'bottom' : 'top'} ${alignLeft ? 'left' : 'right'}`,
     });
   };
 
@@ -32,14 +42,18 @@ export default function RowActionsMenu({ items, label = 'More actions' }) {
       if (!menuRef.current?.contains(e.target) && !triggerRef.current?.contains(e.target)) close();
     };
     const onKey = (e) => e.key === 'Escape' && close();
+    // Page scroll closes it; scrolling a long menu itself doesn't.
+    const onScroll = (e) => {
+      if (!menuRef.current?.contains(e.target)) close();
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', close);
     };
   }, [pos]);
@@ -62,8 +76,8 @@ export default function RowActionsMenu({ items, label = 'More actions' }) {
           <div
             ref={menuRef}
             role="menu"
-            className="animate-popover-in fixed z-[8000] w-52 rounded-xl border border-ink-100 bg-white p-1 shadow-xl"
-            style={{ top: pos.top, bottom: pos.bottom, right: pos.right, transformOrigin: pos.origin }}
+            className="animate-popover-in fixed z-[8000] w-52 overflow-y-auto overscroll-contain rounded-xl border border-ink-100 bg-white p-1 shadow-xl"
+            style={{ top: pos.top, bottom: pos.bottom, right: pos.right, left: pos.left, maxHeight: pos.maxHeight, transformOrigin: pos.origin }}
           >
             {items.map((item) => (
               <div key={item.label}>

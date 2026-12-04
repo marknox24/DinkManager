@@ -468,6 +468,7 @@ export async function refundRegistration(registrationId, { amount = null, note =
 // A player's own registration status by id (the private link they got
 // after registering). Null when not found.
 export async function getRegistrationStatus(registrationId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(registrationId || '')) return null;
   const { data, error } = await supabase.rpc('registration_status', { p_id: registrationId });
   if (error) throw error;
   return data?.[0] || null;
