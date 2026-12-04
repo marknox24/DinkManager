@@ -180,12 +180,12 @@ begin
     v_kind := 'event_updated';
     v_message := '"' || new.name || '" dates changed to ' || coalesce(new.start_date::text, 'TBD') ||
       case when new.end_date is not null and new.end_date is distinct from new.start_date
-        then ' – ' || new.end_date::text else '' end || '.';
+        then ' - ' || new.end_date::text else '' end || '.';
   else
     return new;
   end if;
 
-  -- One row per distinct player, not per registration — see the comment on
+  -- One row per distinct player, not per registration - see the comment on
   -- player_notifications.registration_id above.
   insert into player_notifications (player_id, event_id, kind, message)
   select distinct r.player_id, new.id, v_kind, v_message
