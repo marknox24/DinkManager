@@ -4,7 +4,7 @@
 // further calculation required in a component.
 import { buildBracketItems, hasPlayoffs, poolSizesFor } from './matchItemBuilder.js';
 import { scheduleTournament } from './courtScheduler.js';
-import { combineDateAndTime, addMinutes } from './timeFormat.js';
+import { combineDateAndTime, addMinutes, minutesBetween } from './timeFormat.js';
 
 export { hasPlayoffs, poolSizesFor };
 
@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS = {
   warmupMinutes: 0,
   delayBufferMinutes: 0,
   breaks: [], // [{ id, label, startTime, endTime }]
+  categoryOrder: 'sequential', // 'sequential' = one after another, 'parallel' = all at the same time
 };
 
 let nextBracketSeq = 1;
@@ -86,6 +87,27 @@ function breaksToMs(breaks, referenceDate) {
   }));
 }
 
+// When each category starts and finishes on the shared courts: first match
+// start to last match end (byes ignored). Categories run side by side, so
+// these overlap and don't add up to the total. Null for a category with no
+// real matches.
+export function categoryTimings(bracketResults, placedByKey) {
+  return bracketResults.map((b) => {
+    let startMs = Infinity;
+    let finishMs = -Infinity;
+    let matchCount = 0;
+    for (const it of b.items) {
+      if (it.isBye) continue;
+      const p = placedByKey.get(it.key);
+      if (!p) continue;
+      matchCount += 1;
+      startMs = Math.min(startMs, p.startMs);
+      finishMs = Math.max(finishMs, p.endMs);
+    }
+    return matchCount ? { startMs, finishMs, durationMinutes: minutesBetween(startMs, finishMs), matchCount } : null;
+  });
+}
+
 export function runCalculator({ brackets, settings }) {
   const referenceDate = settings.date || null;
   const startAtMs = combineDateAndTime(referenceDate, settings.startTime);
@@ -112,6 +134,7 @@ export function runCalculator({ brackets, settings }) {
     warmupMinutes: settings.warmupMinutes,
     breaks,
     targetFinishMs,
+    categoryOrder: settings.categoryOrder || 'sequential',
   });
 
   const totalTeams = brackets.reduce((sum, b) => sum + totalTeamsFor(b), 0);
@@ -121,8 +144,10 @@ export function runCalculator({ brackets, settings }) {
   const bracketWarnings = bracketResults.flatMap((b) => b.warnings);
   const warnings = [...bracketWarnings.map((message) => ({ type: 'bracket_invalid', message })), ...schedule.warnings];
 
+  const timings = categoryTimings(bracketResults, schedule.placedByKey);
+
   return {
-    brackets: bracketResults,
+    brackets: bracketResults.map((b, i) => ({ ...b, timing: timings[i] })),
     items: allItems,
     schedule,
     warnings,
@@ -136,6 +161,7 @@ export function runCalculator({ brackets, settings }) {
       projectedFinishRange: delayMs > 0 ? [schedule.finishMs, schedule.finishMs + delayMs] : [schedule.finishMs, schedule.finishMs],
       feasible: schedule.feasible,
       peakCourtsNeeded: schedule.peakCourtsNeeded,
+      categoryOrder: settings.categoryOrder || 'sequential',
     },
   };
 }

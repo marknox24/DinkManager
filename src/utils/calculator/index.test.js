@@ -121,3 +121,40 @@ test('validateBracket does not require advancePerGroup for a split round robin (
   assert.equal(valid, true);
   assert.equal(errors.advancePerGroup, undefined);
 });
+
+test('each category gets its own start, finish and duration on the shared courts', () => {
+  const result = runCalculator({ brackets: [bracketA(), bracketB(), bracketC()], settings: settings() });
+  const timings = result.brackets.map((b) => b.timing);
+  assert.ok(timings.every(Boolean));
+  for (const t of timings) {
+    assert.ok(t.startMs >= result.summary.startAtMs);
+    assert.ok(t.finishMs > t.startMs);
+    assert.equal(t.durationMinutes, Math.round((t.finishMs - t.startMs) / 60000));
+  }
+  // The latest category finish is the tournament finish.
+  assert.equal(Math.max(...timings.map((t) => t.finishMs)), result.summary.finishMs);
+  // Byes (10-team single elimination has some) aren't counted as matches.
+  assert.equal(result.brackets[1].timing.matchCount, result.brackets[1].items.filter((it) => !it.isBye).length);
+});
+
+test('a category with no real matches has no timing', () => {
+  const broken = { id: 'X', name: 'Broken', format: 'Round Robin', teamCount: 0 };
+  const result = runCalculator({ brackets: [bracketA(), broken], settings: settings() });
+  assert.ok(result.brackets[0].timing);
+  assert.equal(result.brackets[1].timing, null);
+});
+
+test('one after another: each category starts once the one before it has finished', () => {
+  const result = runCalculator({ brackets: [bracketA(), bracketB(), bracketC()], settings: settings({ categoryOrder: 'sequential' }) });
+  const t = result.brackets.map((b) => b.timing);
+  assert.equal(t[0].startMs, result.summary.startAtMs);
+  assert.ok(t[1].startMs >= t[0].finishMs);
+  assert.ok(t[2].startMs >= t[1].finishMs);
+  assert.equal(t[2].finishMs, result.summary.finishMs);
+});
+
+test('all at the same time: categories overlap on the shared courts', () => {
+  const result = runCalculator({ brackets: [bracketA(), bracketB(), bracketC()], settings: settings({ categoryOrder: 'parallel' }) });
+  const t = result.brackets.map((b) => b.timing);
+  assert.ok(t[1].startMs < t[0].finishMs);
+});

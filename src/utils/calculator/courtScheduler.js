@@ -11,14 +11,23 @@
 // bracket's round 1 first, then every bracket's round 2, etc. is what
 // actually lets independent brackets share the available courts fairly
 // from minute zero.
+//
+// That interleaving is the 'parallel' mode (this function's default). The
+// calculator's default, 'sequential',
+// plays categories one after another instead: category 1 gets every court,
+// and category 2's first match can't start until category 1's last match
+// has ended (and so on), which gives each category its own clear start and
+// finish time.
 const MIN = 60000;
 
-function sortKey(item) {
-  return [item.roundNumber, item.bracketOrder ?? 0, item.matchNumber ?? 0, item.key];
+function sortKey(item, sequential) {
+  return sequential
+    ? [item.bracketOrder ?? 0, item.roundNumber, item.matchNumber ?? 0, item.key]
+    : [item.roundNumber, item.bracketOrder ?? 0, item.matchNumber ?? 0, item.key];
 }
-function compareItems(a, b) {
-  const ka = sortKey(a);
-  const kb = sortKey(b);
+function compareItems(a, b, sequential) {
+  const ka = sortKey(a, sequential);
+  const kb = sortKey(b, sequential);
   for (let i = 0; i < ka.length; i++) {
     if (ka[i] < kb[i]) return -1;
     if (ka[i] > kb[i]) return 1;
@@ -45,12 +54,20 @@ function pushPastBreaks(start, durationMs, breaks) {
 // One deterministic placement pass. `courtFree` is either a real
 // fixed-size array (the actual schedule) or `null` (the "ideal, unlimited
 // courts" pass used only to measure peak concurrent demand — see below).
-function place(items, { startAtMs, courtFree, changeoverBufferMs, minRestMs, breaks }) {
+function place(items, { startAtMs, courtFree, changeoverBufferMs, minRestMs, breaks, sequential = false }) {
   const teamFree = new Map();
+  // Sequential: a category can't start before the previous one has ended.
+  let barrier = startAtMs;
+  let latestEnd = startAtMs;
+  let currentOrder = null;
   const roundEnds = new Map(); // bracketId -> Map(roundNumber -> latest end)
   const placed = new Map();
   for (const item of items) {
-    let start = startAtMs;
+    if (sequential && item.bracketOrder !== currentOrder) {
+      if (currentOrder !== null) barrier = latestEnd;
+      currentOrder = item.bracketOrder;
+    }
+    let start = Math.max(startAtMs, barrier);
     let slot = -1;
     if (courtFree) {
       slot = 0;
@@ -69,6 +86,7 @@ function place(items, { startAtMs, courtFree, changeoverBufferMs, minRestMs, bre
     }
     start = pushPastBreaks(start, item.matchMinutes * MIN, breaks);
     const end = start + item.matchMinutes * MIN;
+    latestEnd = Math.max(latestEnd, end);
 
     if (courtFree) courtFree[slot] = end + changeoverBufferMs;
     if (item.teamAId) teamFree.set(item.teamAId, end + minRestMs);
@@ -122,13 +140,15 @@ export function scheduleTournament({
   warmupMinutes = 0,
   breaks = [],
   targetFinishMs = null,
+  categoryOrder = 'parallel',
 }) {
+  const sequential = categoryOrder === 'sequential';
   const effectiveStart = startAtMs + warmupMinutes * MIN;
   const changeoverBufferMs = changeoverBufferMinutes * MIN;
   const minRestMs = minRestMinutes * MIN;
 
   const byeItems = items.filter((it) => it.isBye);
-  const schedulableItems = items.filter((it) => !it.isBye).sort(compareItems);
+  const schedulableItems = items.filter((it) => !it.isBye).sort((a, b) => compareItems(a, b, sequential));
 
   // Byes are instantaneous (no real match is played) — they occupy no
   // court and don't cost their team any rest, so they're placed directly
@@ -139,11 +159,11 @@ export function scheduleTournament({
     return { placedByKey: byePlacements, courtUtilization: [], warnings: [], feasible: true, finishMs: effectiveStart, peakCourtsNeeded: 0 };
   }
 
-  const idealPlacements = place(schedulableItems, { startAtMs: effectiveStart, courtFree: null, changeoverBufferMs: 0, minRestMs, breaks });
+  const idealPlacements = place(schedulableItems, { startAtMs: effectiveStart, courtFree: null, changeoverBufferMs: 0, minRestMs, breaks, sequential });
   const peakCourtsNeeded = peakConcurrency(idealPlacements);
 
   const courtFree = Array.from({ length: Math.max(1, courtCount) }, () => effectiveStart);
-  const realPlacements = place(schedulableItems, { startAtMs: effectiveStart, courtFree, changeoverBufferMs, minRestMs, breaks });
+  const realPlacements = place(schedulableItems, { startAtMs: effectiveStart, courtFree, changeoverBufferMs, minRestMs, breaks, sequential });
 
   const placedByKey = new Map([...byePlacements, ...realPlacements]);
   const finishMs = Math.max(...[...realPlacements.values()].map((p) => p.endMs));

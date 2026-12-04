@@ -1,3 +1,5 @@
+import { formatClock, formatDurationMinutes } from '../../../utils/calculator/timeFormat.js';
+
 export default function OverviewTab({ result }) {
   const { brackets, schedule } = result;
 
@@ -9,7 +11,14 @@ export default function OverviewTab({ result }) {
           {brackets.map((b) => (
             <div key={b.bracketId} className="flex items-center justify-between px-3.5 py-2.5 text-sm">
               <span className="font-semibold text-ink-800">{b.name}</span>
-              <span className="tabular-nums text-ink-500">{b.shape?.totalMatches ?? b.items.filter((it) => !it.isBye).length} matches</span>
+              <span className="text-right tabular-nums text-ink-500">
+                {b.shape?.totalMatches ?? b.items.filter((it) => !it.isBye).length} matches
+                {b.timing && (
+                  <span className="block text-[11px] text-ink-400">
+                    {formatClock(b.timing.startMs, result.summary.startAtMs)} – {formatClock(b.timing.finishMs, result.summary.startAtMs)} · {formatDurationMinutes(b.timing.durationMinutes)}
+                  </span>
+                )}
+              </span>
             </div>
           ))}
           {brackets.length === 0 && <div className="px-3.5 py-6 text-center text-sm text-ink-400">No categories yet.</div>}

@@ -40,6 +40,34 @@ export default function GlobalSettingsPanel({ settings, setSettings }) {
         </FormField>
       </div>
 
+      <FormField label="Play categories" className="mt-3">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink-100 p-1" role="radiogroup" aria-label="Play categories">
+          {[
+            ['sequential', 'One after another'],
+            ['parallel', 'All at the same time'],
+          ].map(([value, label]) => {
+            const active = (settings.categoryOrder || 'sequential') === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => set({ categoryOrder: value })}
+                className={`rounded-lg px-3 py-2 text-xs font-bold transition ${active ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-700'}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1 text-[11px] text-ink-400">
+          {(settings.categoryOrder || 'sequential') === 'sequential'
+            ? 'Each category uses every court, and the next one starts when it finishes.'
+            : 'All categories share the courts from the start, so their times overlap.'}
+        </p>
+      </FormField>
+
       <button
         onClick={() => setAdvancedOpen((v) => !v)}
         aria-expanded={advancedOpen}

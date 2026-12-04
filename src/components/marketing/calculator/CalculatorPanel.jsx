@@ -5,6 +5,7 @@ import BracketBuilder from './BracketBuilder';
 import GlobalSettingsPanel from './GlobalSettingsPanel';
 import WarningsPanel from './WarningsPanel';
 import SummaryCards from './SummaryCards';
+import CategoryTimesCard from './CategoryTimesCard';
 import ResultsTabs from './ResultsTabs';
 import EmptyState from './EmptyState';
 
@@ -72,6 +73,7 @@ export default function CalculatorPanel() {
           <div className="flex flex-col gap-4">
             <WarningsPanel warnings={result.warnings} />
             <SummaryCards summary={result.summary} />
+            <CategoryTimesCard brackets={result.brackets} summary={result.summary} />
           </div>
         </div>
       )}
