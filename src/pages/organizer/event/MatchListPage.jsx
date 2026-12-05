@@ -11,7 +11,7 @@ import {
   listMatchesForCategory,
 } from '../../../data/bracketsApi';
 import { PLAYOFF_STAGES, deriveLadderFromPlan, generateStageMatches, getPlayoffStatus, matchLevelLabel, savePlan } from '../../../data/playoffApi';
-import { isPplPlan, semifinalSetupSummary } from '../../../utils/playoffLadder';
+import { hasFirstRoundMatchmaking, isPplPlan, semifinalSetupSummary } from '../../../utils/playoffLadder';
 import { getCustomFormat } from '../../../data/customFormats';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
@@ -30,6 +30,7 @@ import LogScoreModal from '../../../components/organizer/LogScoreModal';
 import StartMatchModal from '../../../components/organizer/StartMatchModal';
 import PlayoffCrossoverConfirmModal from '../../../components/organizer/PlayoffCrossoverConfirmModal';
 import SemifinalSetupModal from '../../../components/organizer/SemifinalSetupModal';
+import FirstRoundSetupModal from '../../../components/organizer/FirstRoundSetupModal';
 import PplSeedingModal from '../../../components/organizer/PplSeedingModal';
 import MatchlistPreviewModal from '../../../components/organizer/MatchlistPreviewModal';
 import RoundRobinScoreSheets from '../../../components/organizer/RoundRobinScoreSheets';
@@ -106,6 +107,7 @@ export default function MatchListPage() {
   const [semifinalLevel, setSemifinalLevel] = useState(null); // the Semifinals level whose setup popup is open
   const [pplLevel, setPplLevel] = useState(null); // a PPL 3 brackets RR first stage whose seeding popup is open
   const [semifinalSettings, setSemifinalSettings] = useState(null); // what was confirmed there, carried through the crossover step
+  const [firstRoundLevel, setFirstRoundLevel] = useState(null); // the first knockout round whose matchmaking popup is open
   const [loggingMatch, setLoggingMatch] = useState(null);
   const [forfeitingMatch, setForfeitingMatch] = useState(null);
   const [startingMatch, setStartingMatch] = useState(null);
@@ -420,6 +422,12 @@ export default function MatchListPage() {
       setSemifinalLevel(level);
       return;
     }
+    // Round of 32 / 16 / Quarterfinals opening the knockout: choose crossover,
+    // points differential (1 v N) or manual matchups.
+    if (isFirstStage && hasFirstRoundMatchmaking(activeCategory, deriveLadderFromPlan(activeCategory))) {
+      setFirstRoundLevel(level);
+      return;
+    }
     if (isFirstStage && activeCategory.playoff_pool_count !== 1) {
       setConfirmingLevel(level);
       return;
@@ -462,6 +470,19 @@ export default function MatchListPage() {
     }
     const generated = await handleGenerateStage(semifinalLevel.kind, { seedOrder, semifinal: settings });
     if (generated) setSemifinalLevel(null);
+    return generated;
+  };
+
+  // The first-round popup was confirmed. Crossover with several pools still
+  // confirms the pool pairing next; everything else generates now.
+  const handleConfirmFirstRound = async (firstRound) => {
+    if (firstRound.mode === 'crossover' && activeCategory.playoff_pool_count !== 1) {
+      setConfirmingLevel(firstRoundLevel);
+      setFirstRoundLevel(null);
+      return true;
+    }
+    const generated = await handleGenerateStage(firstRoundLevel.kind, firstRound.mode === 'crossover' ? {} : { firstRound });
+    if (generated) setFirstRoundLevel(null);
     return generated;
   };
 
@@ -1122,6 +1143,15 @@ export default function MatchListPage() {
           opensKnockout={playoffStatus[0]?.kind === semifinalLevel.kind}
           onConfirm={handleConfirmSemifinal}
           onClose={() => setSemifinalLevel(null)}
+        />
+      )}
+      {firstRoundLevel && (
+        <FirstRoundSetupModal
+          level={firstRoundLevel}
+          category={activeCategory}
+          nextLevel={playoffStatus[playoffStatus.findIndex((l) => l.kind === firstRoundLevel.kind) + 1] || null}
+          onConfirm={handleConfirmFirstRound}
+          onClose={() => setFirstRoundLevel(null)}
         />
       )}
       {confirmingLevel && (

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { categoryLadder, deriveLadder, deriveLadderFromPlan, expandFirstStageSlots, priorStageOf, stageMatchCode } from './playoffLadder.js';
+import { seededBracketPairs, manualPairsError, samePoolMatchups, hasFirstRoundMatchmaking, applySeedOrder as applySeedOrderFR } from './playoffLadder.js';
 import { compareMatchCode } from './match.js';
 import { buildBracketTreesForCategory } from './bracketTree.js';
 import { buildTimetable } from './timetable.js';
@@ -405,4 +406,63 @@ test('a redeploy in the same minute still counts as a new build', () => {
   assert.equal(isDifferentBuild({ version: '2026.11.17-2339' }, current), true);
   assert.equal(isDifferentBuild({ version: '2026.11.19-1200' }, { version: '2026.11.19-1200', builtAt: '' }), false);
   assert.equal(isDifferentBuild(null, current), false);
+});
+
+// ---------------------------------------------------------------------------
+// First knockout round matchmaking (points differential / manual)
+// ---------------------------------------------------------------------------
+
+test('seededBracketPairs: 16 teams pair 1v16, 8v9, 4v13, 5v12, 2v15, 7v10, 3v14, 6v11', () => {
+  assert.deepEqual(seededBracketPairs(16), [[1, 16], [8, 9], [4, 13], [5, 12], [2, 15], [7, 10], [3, 14], [6, 11]]);
+});
+
+test('seededBracketPairs: every seed once, each match sums to N+1, for 8 and 32', () => {
+  for (const n of [8, 32]) {
+    const pairs = seededBracketPairs(n);
+    assert.equal(pairs.length, n / 2);
+    assert.equal(new Set(pairs.flat()).size, n);
+    assert.ok(pairs.every(([a, b]) => a + b === n + 1));
+  }
+  assert.deepEqual(seededBracketPairs(8), [[1, 8], [4, 5], [2, 7], [3, 6]]);
+});
+
+test('seededBracketPairs: seeds 1 and 2 sit in opposite halves (meet only in the final)', () => {
+  const flat = seededBracketPairs(16).flat();
+  assert.ok(flat.indexOf(1) < 8 && flat.indexOf(2) >= 8);
+});
+
+test('manualPairsError: accepts a full set, rejects repeats, gaps and strangers', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  assert.equal(manualPairsError([['a', 'd'], ['b', 'c']], ids, 2), null);
+  assert.match(manualPairsError([['a', 'd']], ids, 2), /all 2 matchups/);
+  assert.match(manualPairsError([['a', 'a'], ['b', 'c']], ids, 2), /exactly once/);
+  assert.match(manualPairsError([['a', 'x'], ['b', 'c']], ids, 2), /no longer match/);
+});
+
+test('samePoolMatchups flags matchups from one pool', () => {
+  const byId = new Map([
+    ['a', { pool_letter: 'A' }],
+    ['b', { pool_letter: 'A' }],
+    ['c', { pool_letter: 'B' }],
+    ['d', { pool_letter: 'C' }],
+  ]);
+  assert.deepEqual(samePoolMatchups([['a', 'b'], ['c', 'd']], byId), [0]);
+});
+
+test('hasFirstRoundMatchmaking: only ladders opening before the semifinals, never PPL', () => {
+  const lad = (kind) => ({ valid: true, levels: [{ kind }] });
+  assert.equal(hasFirstRoundMatchmaking({}, lad('round_of_16')), true);
+  assert.equal(hasFirstRoundMatchmaking({}, lad('quarterfinal')), true);
+  assert.equal(hasFirstRoundMatchmaking({}, lad('semifinal')), false);
+  assert.equal(hasFirstRoundMatchmaking({ playoff_preset: 'ppl_rr', playoff_pool_count: 3 }, lad('quarterfinal')), false);
+  assert.equal(hasFirstRoundMatchmaking({}, { valid: false, levels: [] }), false);
+});
+
+test('applySeedOrder names the first round in its tie message', () => {
+  const teams = [
+    { id: 'a', points_for: 30, points_against: 20 },
+    { id: 'b', points_for: 25, points_against: 15 },
+  ];
+  assert.throws(() => applySeedOrderFR(teams, 'total', null, 'Round of 16'), /qualifiers are tied.*Round of 16/);
+  assert.deepEqual(applySeedOrderFR(teams, 'total', ['b', 'a'], 'Round of 16').map((t) => t.id), ['b', 'a']);
 });

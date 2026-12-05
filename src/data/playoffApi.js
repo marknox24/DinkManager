@@ -33,6 +33,10 @@ import {
   isPplPlan,
   semifinalEntrantSource,
   semifinalPairs,
+  hasFirstRoundMatchmaking,
+  seededBracketPairs,
+  manualPairsError,
+  rankByPoints,
 } from '../utils/playoffLadder';
 import { PPL_GROUP_LETTERS, pplFeeders, pplFirstStage, pplRanksNeeded, rankAcrossGroups, tieMatters, unevenGroups } from '../utils/pplPreset';
 export { PLAYOFF_STAGES, matchLevelLabel, deriveLadder, deriveLadderFromPlan, unpairedPools, expandFirstStageSlots, expandSinglePoolSlots };
@@ -357,7 +361,29 @@ export async function getPplCandidates(categoryId) {
   };
 }
 
-export async function generateStageMatches(categoryId, kind, { replace = false, seedOrder = null, semifinal = null } = {}) {
+// Every qualifier for the first knockout round (each pool's top N by the
+// normal standings, with its pool letter), unranked: the matchmaking popup
+// ranks them by point differential itself so the metric can be switched
+// without another round trip.
+export async function getFirstRoundCandidates(categoryId) {
+  const [{ data: category, error: catErr }, { data: poolBrackets, error: poolErr }] = await Promise.all([
+    supabase.from('categories').select('*').eq('id', categoryId).single(),
+    supabase.from('brackets').select('id, letter').eq('category_id', categoryId).eq('kind', 'pool'),
+  ]);
+  if (catErr) throw catErr;
+  if (poolErr) throw poolErr;
+  const plan = readPlan(category);
+  const ladder = deriveLadderFromPlan(plan);
+  if (!plan.playoff_enabled || !hasFirstRoundMatchmaking(plan, ladder)) throw new Error('This category has no first knockout round to match.');
+  poolBrackets.sort((a, b) => a.letter.localeCompare(b.letter));
+  return loadPointsQualifiers(plan, poolBrackets, ladder.levels[0]);
+}
+
+// `firstRound` ({ mode: 'points' | 'manual', metric, seedOrder, pairs }) is
+// the organizer's matchmaking for the first knockout round of a ladder that
+// opens before the semifinals; see hasFirstRoundMatchmaking. Without it (or
+// with mode 'crossover') the pool crossover is used, as before.
+export async function generateStageMatches(categoryId, kind, { replace = false, seedOrder = null, semifinal = null, firstRound = null } = {}) {
   const { data: category, error: catErr } = await supabase.from('categories').select('*').eq('id', categoryId).single();
   if (catErr) throw catErr;
   const plan = withSemifinalSetup(readPlan(category), semifinal);
@@ -410,7 +436,30 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
     let seedEntries;
     let slotLabels;
 
-    if (isPplPlan(plan)) {
+    const matchmaking = firstRound && (firstRound.mode === 'points' || firstRound.mode === 'manual') && hasFirstRoundMatchmaking(plan, ladder) ? firstRound : null;
+
+    if (matchmaking) {
+      // Qualification is unchanged; only who meets whom differs.
+      const qualifiers = await loadPointsQualifiers(plan, poolBrackets, level);
+      if (qualifiers.length !== level.matchCount * 2) {
+        throw new Error(`${level.label} needs ${level.matchCount * 2} teams, but ${qualifiers.length} qualified. Check the playoff plan.`);
+      }
+      const metric = matchmaking.metric === 'average' ? 'average' : 'total';
+      if (matchmaking.mode === 'points') {
+        const seeds = applySeedOrder(qualifiers, metric, matchmaking.seedOrder, level.label);
+        seedEntries = seeds.map((source, i) => ({ seedLabel: `S${i + 1}`, source }));
+        slotLabels = seededBracketPairs(seeds.length).map(([a, b]) => ({ a: `S${a}`, b: `S${b}` }));
+      } else {
+        // Seeds are still numbered by point differential (ties in the order
+        // given), so the bracket shows "Seed 3"; the matchups are as chosen.
+        const problem = manualPairsError(matchmaking.pairs, qualifiers.map((t) => t.id), level.matchCount);
+        if (problem) throw new Error(problem);
+        const ranked = rankByPoints(qualifiers, metric).map((r) => r.team);
+        seedEntries = ranked.map((source, i) => ({ seedLabel: `S${i + 1}`, source }));
+        const labelById = new Map(seedEntries.map((e) => [e.source.id, e.seedLabel]));
+        slotLabels = matchmaking.pairs.map(([a, b]) => ({ a: labelById.get(a), b: labelById.get(b) }));
+      }
+    } else if (isPplPlan(plan)) {
       const rankedGroups = await loadPplGroups(plan, poolBrackets, level.label);
       const stage = pplFirstStage(plan.playoff_pool_count, rankedGroups, seedOrder);
       seedEntries = stage.seedEntries;

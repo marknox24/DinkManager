@@ -333,20 +333,24 @@ export function hasPointsTie(ranked) {
 // seeding. The order may only rearrange teams within a tie: anything else
 // would let a lower differential outrank a higher one. Without an order, a
 // tie is refused rather than broken silently.
-export function applySeedOrder(teams, metric, seedOrder) {
+export function applySeedOrder(teams, metric, seedOrder, stageLabel = 'Semifinals') {
   const ranked = rankByPoints(teams, metric);
+  const isSemi = stageLabel === 'Semifinals';
   if (!seedOrder) {
-    if (hasPointsTie(ranked)) throw new Error('Two or more semifinalists are tied on point differential. Settle the tie before generating the Semifinals.');
+    if (hasPointsTie(ranked)) {
+      throw new Error(`Two or more ${isSemi ? 'semifinalists' : 'qualifiers'} are tied on point differential. Settle the tie before generating the ${stageLabel}.`);
+    }
     return ranked.map((r) => r.team);
   }
   const byId = new Map(teams.map((t) => [t.id, t]));
+  const what = isSemi ? 'semifinal' : `${stageLabel}`;
   if (seedOrder.length !== teams.length || new Set(seedOrder).size !== teams.length || !seedOrder.every((id) => byId.has(id))) {
-    throw new Error('The semifinal seeding no longer matches the qualified teams. Check the refreshed list and try again.');
+    throw new Error(`The ${what} seeding no longer matches the qualified teams. Check the refreshed list and try again.`);
   }
   const ordered = seedOrder.map((id) => byId.get(id));
   for (let i = 1; i < ordered.length; i++) {
     if (compareSeeds(ordered[i - 1], ordered[i], metric) > 0) {
-      throw new Error('The semifinal seeding no longer matches the standings. Check the refreshed order and try again.');
+      throw new Error(`The ${what} seeding no longer matches the standings. Check the refreshed order and try again.`);
     }
   }
   return ordered;
@@ -424,4 +428,69 @@ export function withSemifinalSetup(plan, semifinal) {
     playoff_points_metric: semifinal.metric === 'average' ? 'average' : 'total',
     ...(semifinal.pairs ? { playoff_semifinal_pairs: semifinal.pairs } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// FIRST KNOCKOUT ROUND MATCHMAKING
+// ---------------------------------------------------------------------------
+// When the knockout opens before the semifinals (Round of 32, Round of 16 or
+// Quarterfinals), the organizer picks how that first round is matched when
+// generating it, for that one generation only (nothing is saved):
+//   'crossover' — the pool crossover set up for the category (as before);
+//   'points'    — every qualifier seeded 1..N by round-robin point
+//                 differential, 1 v N, 2 v N-1, ...; ties settled by the
+//                 organizer (coin toss), never by the app;
+//   'manual'    — the organizer chooses every matchup.
+// Who qualifies never changes: each pool's top N by the normal standings.
+
+export const FIRST_ROUND_MODES = {
+  crossover: { title: 'Pool crossover', hint: 'As set up for the category' },
+  points: { title: 'Points differential', hint: 'Top 1 vs last, 2 vs 2nd last…' },
+  manual: { title: 'Manual', hint: 'You choose every matchup' },
+};
+
+// True when the first knockout round can use points or manual matchmaking:
+// any pools-then-playoffs ladder that opens before the semifinals (a
+// semifinals-first ladder has its own setup; PPL follows its layout).
+export function hasFirstRoundMatchmaking(plan, ladder) {
+  if (isPplPlan(plan) || !ladder?.valid) return false;
+  return ['round_of_32', 'round_of_16', 'quarterfinal'].includes(ladder.levels[0]?.kind);
+}
+
+// Seed numbers in standard bracket order for `size` teams (a power of two),
+// as match pairs: for 16, [1,16] [8,9] [4,13] [5,12] [2,15] [7,10] [3,14]
+// [6,11]. The next round pairs winners of matches 1&2, 3&4, ..., so the top
+// two seeds can only meet in the final, and seeds 1-4 only in the semifinals.
+export function seededBracketPairs(size) {
+  let order = [1];
+  while (order.length < size) {
+    const total = order.length * 2 + 1;
+    order = order.flatMap((s) => [s, total - s]);
+  }
+  const pairs = [];
+  for (let i = 0; i < order.length; i += 2) pairs.push([order[i], order[i + 1]]);
+  return pairs;
+}
+
+// The organizer's manual matchups ([[idA, idB], ...]) if they use every
+// qualifier exactly once in the right number of matches, else an error message.
+export function manualPairsError(pairs, teamIds, matchCount) {
+  if (!Array.isArray(pairs) || pairs.length !== matchCount || !pairs.every((p) => Array.isArray(p) && p.length === 2)) {
+    return `Set all ${matchCount} matchups before generating.`;
+  }
+  const flat = pairs.flat();
+  const known = new Set(teamIds);
+  if (flat.some((id) => !known.has(id))) return 'The matchups no longer match the qualified teams. Check the refreshed list and try again.';
+  if (new Set(flat).size !== flat.length || flat.length !== teamIds.length) return 'Every qualified team must play exactly once.';
+  return null;
+}
+
+// Matchups whose two teams came out of the same pool (they've already met):
+// [index, ...]. Shown as a warning, never blocked.
+export function samePoolMatchups(pairs, teamById) {
+  return pairs.flatMap(([a, b], i) => {
+    const x = teamById.get(a);
+    const y = teamById.get(b);
+    return x && y && x.pool_letter && x.pool_letter === y.pool_letter ? [i] : [];
+  });
 }
