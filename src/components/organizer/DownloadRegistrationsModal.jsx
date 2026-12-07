@@ -6,12 +6,15 @@ import { useToast } from '../../context/ToastContext';
 import { downloadNodeAsPdf } from '../../utils/pdf';
 import { exportPng } from '../../utils/exportImage';
 import RegistrationStatusBadge from '../player/RegistrationStatusBadge';
+import { shirtSizeLine } from '../../utils/shirtSizes';
 
 function teamName(r) {
   return r.player2_name ? `${r.player_name} & ${r.player2_name}` : r.player_name;
 }
 
 export default function DownloadRegistrationsModal({ event, categories, registrations, onClose }) {
+  // A T-shirt column when the event asks for sizes (or someone gave one).
+  const showShirts = Boolean(event?.ask_shirt_size) || registrations.some((r) => shirtSizeLine(r));
   const { pushToast } = useToast();
   const [selectedIds, setSelectedIds] = useState(() => new Set(categories.map((c) => c.id)));
   const [downloading, setDownloading] = useState(null); // 'png' | 'pdf' | null
@@ -147,6 +150,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
                         <tr className="border-b border-ink-100 text-left text-[10px] font-bold uppercase tracking-wide text-ink-400">
                           <th className="py-1.5 pr-2">Player</th>
                           <th className="py-1.5 pr-2">Club</th>
+                          {showShirts && <th className="py-1.5 pr-2">T-shirt</th>}
                           <th className="py-1.5 pr-2">Contact</th>
                           <th className="py-1.5">Status</th>
                         </tr>
@@ -156,6 +160,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
                           <tr key={r.id} className="border-b border-ink-50">
                             <td className="py-1.5 pr-2 font-semibold text-ink-800">{teamName(r)}</td>
                             <td className="py-1.5 pr-2 text-ink-600">{r.club_name || '—'}</td>
+                            {showShirts && <td className="py-1.5 pr-2 text-ink-600">{shirtSizeLine(r) || '—'}</td>}
                             <td className="py-1.5 pr-2 text-ink-500">{[r.player_email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
                             <td className="py-1.5">
                               <RegistrationStatusBadge status={r.status} />

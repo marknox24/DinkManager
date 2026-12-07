@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabaseClient';
 import { compressImage, COVER_PHOTO, DOCUMENT_PHOTO } from '../utils/imageCompress';
 import { fetchCachedJson } from '../lib/cachedFetch';
+import { assertUploadSize } from '../utils/uploadLimits';
 
 function slugify(text) {
   return text
@@ -109,6 +110,14 @@ export async function duplicateEvent(eventId) {
         show_public_roster: source.show_public_roster ?? true,
         match_duration_minutes: source.match_duration_minutes,
         daily_start_time: source.daily_start_time,
+        // Registration settings (Settings > Registration).
+        require_social_profile: source.require_social_profile ?? false,
+        require_email: source.require_email ?? true,
+        require_id_photo: source.require_id_photo ?? true,
+        ask_shirt_size: source.ask_shirt_size ?? false,
+        require_shirt_size: source.require_shirt_size ?? true,
+        ...(source.shirt_sizes ? { shirt_sizes: source.shirt_sizes } : {}),
+        shirt_photos: source.shirt_photos || [],
         duplicated_from: source.id,
       })
       .select()
@@ -761,6 +770,7 @@ export async function listActivity(eventId, limit = 30) {
 // ---------------------------------------------------------------------------
 export async function uploadEventMedia(eventId, rawFile) {
   const file = await compressImage(rawFile, COVER_PHOTO);
+  assertUploadSize(file);
   const path = `${eventId}/${Date.now()}-${slugify(file.name)}`;
   const { error } = await supabase.storage.from('event-media').upload(path, file, { upsert: true, cacheControl: '31536000' });
   if (error) throw error;
@@ -770,6 +780,7 @@ export async function uploadEventMedia(eventId, rawFile) {
 
 export async function uploadRegistrationFile(eventId, rawFile) {
   const file = await compressImage(rawFile, DOCUMENT_PHOTO);
+  assertUploadSize(file);
   const path = `${eventId}/${Date.now()}-${slugify(file.name)}`;
   const { error } = await supabase.storage.from('registration-uploads').upload(path, file, { cacheControl: '31536000' });
   if (error) throw error;
@@ -778,6 +789,7 @@ export async function uploadRegistrationFile(eventId, rawFile) {
 
 export async function uploadExpenseReceipt(eventId, rawFile) {
   const file = await compressImage(rawFile, DOCUMENT_PHOTO);
+  assertUploadSize(file);
   const path = `${eventId}/${Date.now()}-${slugify(file.name)}`;
   const { error } = await supabase.storage.from('event-receipts').upload(path, file, { cacheControl: '31536000' });
   if (error) throw error;
@@ -815,6 +827,7 @@ export function getCoverPhotoObjectPosition(event) {
 // ---------------------------------------------------------------------------
 export async function uploadSubscriptionProof(rawFile) {
   const file = await compressImage(rawFile, DOCUMENT_PHOTO);
+  assertUploadSize(file);
   const path = `${Date.now()}-${slugify(file.name)}`;
   const { error } = await supabase.storage.from('subscription-proofs').upload(path, file, { cacheControl: '31536000' });
   if (error) throw error;
@@ -1013,6 +1026,7 @@ export async function getAppSettings() {
 // than a new bucket, since it needs to be publicly viewable by anonymous
 // visitors the same way event cover photos already are.
 export async function uploadPaymentQr(file) {
+  assertUploadSize(file);
   const path = `platform/${Date.now()}-${slugify(file.name)}`;
   const { error } = await supabase.storage.from('event-media').upload(path, file, { upsert: true, cacheControl: '31536000' });
   if (error) throw error;

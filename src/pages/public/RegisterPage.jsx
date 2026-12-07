@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, IdCard, Loader2, Receipt, UploadCloud, Users } from 'lucide-react';
 import {
@@ -15,9 +15,12 @@ import { waitlistReason } from '../../utils/waitlist';
 import RegistrationStatusBadge from '../../components/player/RegistrationStatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import FormField, { inputClass } from '../../components/ui/FormField';
+import FormField, { inputClass, invalidInputClass } from '../../components/ui/FormField';
 import ImageDropzone from '../../components/ui/ImageDropzone';
 import ProfileLinkField from '../../components/ui/ProfileLinkField';
+import ShirtSizeField from '../../components/public/ShirtSizeField';
+import { offeredShirtSizes } from '../../utils/shirtSizes';
+import { MAX_UPLOAD_LABEL } from '../../utils/uploadLimits';
 import QualificationPanel from '../../components/public/QualificationPanel';
 import { renderRichText } from '../../utils/richText';
 import { isValidProfileUrl, normalizeProfileUrl } from '../../utils/socialProfile';
@@ -90,11 +93,18 @@ export default function RegisterPage() {
   const [player2PhotoPreviewUrl, setPlayer2PhotoPreviewUrl] = useState(null);
   const [uploadingPlayer2Photo, setUploadingPlayer2Photo] = useState(false);
   const [termsAgreed, setTermsAgreed] = useState(false);
+  const [player1Shirt, setPlayer1Shirt] = useState('');
+  const [player2Shirt, setPlayer2Shirt] = useState('');
   const [paymentProofPath, setPaymentProofPath] = useState(null);
   const [paymentProofPreviewUrl, setPaymentProofPreviewUrl] = useState(null);
   const [uploadingPaymentProof, setUploadingPaymentProof] = useState(false);
   const [duplicateError, setDuplicateError] = useState(null);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
+  // The step on which the player pressed Next/Submit with something still
+  // missing. Missing fields are highlighted only from then on, and only on
+  // that step: moving to another step starts it clean.
+  const [errorStep, setErrorStep] = useState(null);
+  const formRef = useRef(null);
 
   useEffect(() => {
     loadPublicEventBundle(token ? { token } : { slug }, ['fields'])
@@ -145,19 +155,72 @@ export default function RegisterPage() {
 
   const isDoubles = /doubles/i.test(selectedCategory?.match_type || '');
   const profileRequired = Boolean(event?.require_social_profile);
+  // Registration settings (event Settings > Registration). Email and ID
+  // photos were always required, so an event without the columns keeps that.
+  const emailRequired = event?.require_email !== false;
+  const idPhotoRequired = event?.require_id_photo !== false;
+  const askShirt = Boolean(event?.ask_shirt_size);
+  const shirtRequired = askShirt && event?.require_shirt_size !== false;
+  const emailOk = /\S+@\S+\.\S+/.test(email) || (!emailRequired && !email.trim());
 
   const canProceedFromStep = (i) => {
     if (steps[i] === 'Category') return !!categoryId;
     if (steps[i] === 'Your details') {
       const namesOk = isDoubles ? player1Name.trim() && player2Name.trim() : player1Name.trim();
-      const photosOk = isDoubles ? !!player1PhotoPath && !!player2PhotoPath : !!player1PhotoPath;
+      const photosOk = !idPhotoRequired || (isDoubles ? !!player1PhotoPath && !!player2PhotoPath : !!player1PhotoPath);
+      const shirtsOk = !shirtRequired || (player1Shirt && (!isDoubles || player2Shirt));
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       const profilesOk = profiles.every((p) => isValidProfileUrl(p) && (!profileRequired || p.trim()));
-      return namesOk && /\S+@\S+\.\S+/.test(email) && !!phone.trim() && photosOk && profilesOk && termsAgreed;
+      return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed;
     }
     if (steps[i] === 'More info') return fields.every((f) => !f.required || (customValues[f.id] && String(customValues[f.id]).trim()));
     if (steps[i] === 'Payment') return !!paymentProofPath;
     return true;
+  };
+
+  // What's still missing on a step, as { key: message }. Mirrors
+  // canProceedFromStep, which stays the rule for moving on.
+  const missingFor = (label) => {
+    const m = {};
+    if (label === 'Category' && !categoryId) m.category = 'Choose a division to register for.';
+    if (label === 'Your details') {
+      if (!player1Name.trim()) m.player1Name = isDoubles ? 'Enter player 1’s name.' : 'Enter your name.';
+      if (isDoubles && !player2Name.trim()) m.player2Name = 'Enter player 2’s name.';
+      const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
+      profiles.forEach((p, i) => {
+        if ((profileRequired && !p.trim()) || !isValidProfileUrl(p)) m[`profile${i + 1}`] = true;
+      });
+      if (!emailOk) m.email = email.trim() ? 'Enter a valid email, like name@example.com.' : 'Enter your email address.';
+      if (!phone.trim()) m.phone = 'Enter a phone number.';
+      if (shirtRequired && !player1Shirt) m.player1Shirt = isDoubles ? 'Pick player 1’s T-shirt size.' : 'Pick your T-shirt size.';
+      if (shirtRequired && isDoubles && !player2Shirt) m.player2Shirt = 'Pick player 2’s T-shirt size.';
+      if (idPhotoRequired && !player1PhotoPath) m.player1Photo = isDoubles ? 'Upload player 1’s ID photo.' : 'Upload a photo of your ID.';
+      if (idPhotoRequired && isDoubles && !player2PhotoPath) m.player2Photo = 'Upload player 2’s ID photo.';
+      if (!termsAgreed) m.terms = 'Tick the box to agree to the Terms and Privacy Policy.';
+    }
+    if (label === 'More info') {
+      fields.forEach((f) => {
+        if (f.required && !(customValues[f.id] && String(customValues[f.id]).trim())) m[`field:${f.id}`] = f.field_type === 'file' ? 'Upload this file.' : 'Fill this in.';
+      });
+    }
+    if (label === 'Payment' && !paymentProofPath) m.paymentProof = 'Upload your proof of payment.';
+    return m;
+  };
+
+  // Next/Submit stay pressable. With something missing they highlight every
+  // missing field and bring the first one into view, instead of sitting
+  // disabled with no hint why.
+  const attempt = (action) => {
+    if (canProceedFromStep(step)) return action();
+    setErrorStep(step);
+    requestAnimationFrame(() => {
+      const first = formRef.current?.querySelector('[data-invalid="true"], [aria-invalid="true"]');
+      if (!first) return;
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      first.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+      const input = first.matches('input, textarea') ? first : first.querySelector('input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input:not([type])');
+      input?.focus({ preventScroll: true });
+    });
   };
 
   const handleFileChange = async (field, file) => {
@@ -235,7 +298,7 @@ export default function RegisterPage() {
         category_id: categoryId,
         player_name: player1Name.trim(),
         player2_name: isDoubles ? player2Name.trim() : null,
-        player_email: email.trim(),
+        player_email: email.trim() || null,
         phone: phone.trim(),
         club_name: clubName.trim() || null,
         address: address.trim() || null,
@@ -244,6 +307,7 @@ export default function RegisterPage() {
         custom_field_values: customValues,
         player_id: isPlayer ? user.id : null,
         photo_path: player1PhotoPath,
+        ...(askShirt ? { player1_shirt_size: player1Shirt || null, player2_shirt_size: isDoubles ? player2Shirt || null : null } : {}),
         player2_photo_path: isDoubles ? player2PhotoPath : null,
         payment_proof_path: isWaitlist ? null : paymentProofPath,
       });
@@ -392,6 +456,10 @@ export default function RegisterPage() {
   }
 
   const currentLabel = steps[step];
+  const showErrors = errorStep === step;
+  const missing = showErrors ? missingFor(currentLabel) : {};
+  const missingCount = Object.keys(missing).length;
+  const fieldClass = (key) => `${inputClass} ${missing[key] ? invalidInputClass : ''}`;
 
   return (
     <div className="min-h-screen bg-[#f3f6f8] px-4 py-8 sm:px-6">
@@ -406,8 +474,14 @@ export default function RegisterPage() {
           ))}
         </div>
 
-        <div className="rounded-3xl border border-ink-100 bg-white p-6 shadow-sm">
+        <div ref={formRef} className="rounded-3xl border border-ink-100 bg-white p-6 shadow-sm">
           <h1 className="mb-4 font-display text-lg font-bold text-ink-900">{currentLabel}</h1>
+
+          {currentLabel === 'Category' && missing.category && (
+            <p role="alert" data-invalid="true" className="mb-3 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+              {missing.category}
+            </p>
+          )}
 
           {currentLabel === 'Category' && (
             <div className="flex flex-col gap-2">
@@ -483,12 +557,22 @@ export default function RegisterPage() {
                   <Users size={14} /> {selectedCategory?.match_type} — enter both players on the team.
                 </div>
               )}
-              <FormField label={isDoubles ? 'Player 1 name' : 'Full name'}>
-                <input value={player1Name} onChange={(e) => setPlayer1Name(e.target.value)} className={inputClass} />
+              <FormField label={isDoubles ? 'Player 1 name' : 'Full name'} required error={missing.player1Name}>
+                <input
+                  value={player1Name}
+                  onChange={(e) => setPlayer1Name(e.target.value)}
+                  aria-invalid={Boolean(missing.player1Name)}
+                  className={fieldClass('player1Name')}
+                />
               </FormField>
               {isDoubles && (
-                <FormField label="Player 2 name">
-                  <input value={player2Name} onChange={(e) => setPlayer2Name(e.target.value)} className={inputClass} />
+                <FormField label="Player 2 name" required error={missing.player2Name}>
+                  <input
+                    value={player2Name}
+                    onChange={(e) => setPlayer2Name(e.target.value)}
+                    aria-invalid={Boolean(missing.player2Name)}
+                    className={fieldClass('player2Name')}
+                  />
                 </FormField>
               )}
               <ProfilePublicNotice required={profileRequired} />
@@ -498,6 +582,7 @@ export default function RegisterPage() {
                 onChange={setPlayer1Profile}
                 required={profileRequired}
                 hint={profileRequired ? 'Required' : 'Optional'}
+                checkNow={showErrors}
               />
               {isDoubles && (
                 <ProfileLinkField
@@ -506,6 +591,7 @@ export default function RegisterPage() {
                   onChange={setPlayer2Profile}
                   required={profileRequired}
                   hint={profileRequired ? 'Required' : 'Optional'}
+                  checkNow={showErrors}
                 />
               )}
               {duplicateError && (
@@ -513,11 +599,11 @@ export default function RegisterPage() {
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {duplicateError}
                 </div>
               )}
-              <FormField label="Email">
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+              <FormField label="Email" required={emailRequired} hint={emailRequired ? null : 'Optional'} error={missing.email}>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(missing.email)} className={fieldClass('email')} />
               </FormField>
-              <FormField label="Phone number *" hint="Required — the fastest way for the organizer to reach you.">
-                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} />
+              <FormField label="Phone number" required hint="Required — the fastest way for the organizer to reach you." error={missing.phone}>
+                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(missing.phone)} className={fieldClass('phone')} />
               </FormField>
               <FormField label="Club name" hint="Optional — helps the organizer balance brackets.">
                 <input value={clubName} onChange={(e) => setClubName(e.target.value)} className={inputClass} />
@@ -525,8 +611,27 @@ export default function RegisterPage() {
               <FormField label="Address" hint="Optional">
                 <input value={address} onChange={(e) => setAddress(e.target.value)} className={inputClass} />
               </FormField>
-              <FormField label={isDoubles ? 'Player 1 ID photo *' : 'ID photo *'} hint="Required — for identity confirmation.">
+              {askShirt && (
+                <ShirtSizeField
+                  sizes={offeredShirtSizes(event)}
+                  photos={event.shirt_photos || []}
+                  required={shirtRequired}
+                  isDoubles={isDoubles}
+                  player1={player1Shirt}
+                  player2={player2Shirt}
+                  onPlayer1={setPlayer1Shirt}
+                  onPlayer2={setPlayer2Shirt}
+                  errors={{ player1: missing.player1Shirt, player2: missing.player2Shirt }}
+                />
+              )}
+              <FormField
+                label={isDoubles ? 'Player 1 ID photo' : 'ID photo'}
+                required={idPhotoRequired}
+                hint={idPhotoRequired ? 'Required — for identity confirmation.' : 'Optional — for identity confirmation.'}
+                error={missing.player1Photo}
+              >
                 <ImageDropzone
+                  invalid={Boolean(missing.player1Photo)}
                   imagePath={player1PhotoPath}
                   getUrl={() => player1PhotoPreviewUrl}
                   onUpload={handlePlayer1PhotoChange}
@@ -541,8 +646,14 @@ export default function RegisterPage() {
                 />
               </FormField>
               {isDoubles && (
-                <FormField label="Player 2 ID photo *" hint="Required — for identity confirmation.">
+                <FormField
+                  label="Player 2 ID photo"
+                  required={idPhotoRequired}
+                  hint={idPhotoRequired ? 'Required — for identity confirmation.' : 'Optional — for identity confirmation.'}
+                  error={missing.player2Photo}
+                >
                   <ImageDropzone
+                    invalid={Boolean(missing.player2Photo)}
                     imagePath={player2PhotoPath}
                     getUrl={() => player2PhotoPreviewUrl}
                     onUpload={handlePlayer2PhotoChange}
@@ -557,14 +668,23 @@ export default function RegisterPage() {
                   />
                 </FormField>
               )}
-              <label className="flex items-start gap-2 text-sm text-ink-600">
+              <label
+                data-invalid={missing.terms ? 'true' : undefined}
+                className={`flex items-start gap-2 rounded-xl text-sm transition-colors duration-150 ${
+                  missing.terms ? '-mx-2.5 bg-rose-50 px-2.5 py-2 text-rose-700' : 'text-ink-600'
+                }`}
+              >
                 <input
                   type="checkbox"
                   checked={termsAgreed}
                   onChange={(e) => setTermsAgreed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-ink-300 text-brand-600 focus:ring-brand-400"
+                  aria-invalid={Boolean(missing.terms)}
+                  className={`mt-0.5 h-4 w-4 shrink-0 rounded text-brand-600 focus:ring-brand-400 ${missing.terms ? 'border-rose-400' : 'border-ink-300'}`}
                 />
                 <span>
+                  <span aria-hidden="true" className="text-rose-500">
+                    *{' '}
+                  </span>
                   I agree to the{' '}
                   <Link to="/terms" className="font-semibold text-ink-600 hover:text-ink-900">
                     Terms
@@ -582,11 +702,16 @@ export default function RegisterPage() {
           {currentLabel === 'More info' && (
             <div className="flex flex-col gap-4">
               {fields.map((f) => (
-                <FormField key={f.id} label={`${f.label}${f.required ? ' *' : ''}`}>
+                <FormField key={f.id} label={f.label} required={f.required} error={missing[`field:${f.id}`]}>
                   {f.field_type === 'file' ? (
-                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-ink-300 px-3.5 py-3 text-xs font-semibold text-ink-500 transition hover:border-brand-400">
+                    <label
+                      data-invalid={missing[`field:${f.id}`] ? 'true' : undefined}
+                      className={`flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-3.5 py-3 text-xs font-semibold transition ${
+                        missing[`field:${f.id}`] ? 'border-rose-400 bg-rose-50/50 text-rose-600' : 'border-ink-300 text-ink-500 hover:border-brand-400'
+                      }`}
+                    >
                       {uploadingField === f.id ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-                      {customValues[f.id] ? 'File uploaded — click to replace' : 'Choose file'}
+                      {customValues[f.id] ? 'File uploaded — click to replace' : `Choose file · ${MAX_UPLOAD_LABEL}`}
                       <input type="file" className="hidden" onChange={(e) => handleFileChange(f, e.target.files?.[0])} />
                     </label>
                   ) : (
@@ -594,7 +719,8 @@ export default function RegisterPage() {
                       type={f.field_type === 'url' ? 'url' : 'text'}
                       value={customValues[f.id] || ''}
                       onChange={(e) => setCustomValues((prev) => ({ ...prev, [f.id]: e.target.value }))}
-                      className={inputClass}
+                      aria-invalid={Boolean(missing[`field:${f.id}`])}
+                      className={fieldClass(`field:${f.id}`)}
                     />
                   )}
                 </FormField>
@@ -612,8 +738,14 @@ export default function RegisterPage() {
                 />
                 <p className="text-xs text-ink-500">Scan to pay the registration fee, then attach proof of payment below.</p>
               </div>
-              <FormField label="Proof of payment *" hint="Required — upload a screenshot or photo of your payment confirmation.">
+              <FormField
+                label="Proof of payment"
+                required
+                hint="Required — upload a screenshot or photo of your payment confirmation."
+                error={missing.paymentProof}
+              >
                 <ImageDropzone
+                  invalid={Boolean(missing.paymentProof)}
                   imagePath={paymentProofPath}
                   getUrl={() => paymentProofPreviewUrl}
                   onUpload={handlePaymentProofChange}
@@ -630,7 +762,14 @@ export default function RegisterPage() {
             </div>
           )}
 
-          <div className="mt-6 flex items-center justify-between">
+          {missingCount > 0 && (
+            <p role="alert" className="mt-5 flex items-center gap-1.5 text-xs font-semibold text-rose-600">
+              <AlertTriangle size={13} className="shrink-0" />
+              {missingCount === 1 ? 'Fill in the highlighted field to continue.' : `Fill in the ${missingCount} highlighted fields to continue.`}
+            </p>
+          )}
+
+          <div className={`${missingCount > 0 ? 'mt-3' : 'mt-6'} flex items-center justify-between`}>
             <button
               onClick={() => setStep(Math.max(0, step - 1))}
               disabled={step === 0}
@@ -640,17 +779,17 @@ export default function RegisterPage() {
             </button>
             {step < steps.length - 1 ? (
               <button
-                onClick={handleNext}
-                disabled={!canProceedFromStep(step) || checkingDuplicate}
-                className="flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-ink-200 disabled:text-ink-400"
+                onClick={() => attempt(handleNext)}
+                disabled={checkingDuplicate}
+                className="flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-ink-200 disabled:text-ink-400"
               >
                 {checkingDuplicate ? <Loader2 size={14} className="animate-spin" /> : <>Next <ChevronRight size={14} /></>}
               </button>
             ) : (
               <button
-                onClick={handleSubmit}
-                disabled={submitting || !canProceedFromStep(step)}
-                className="flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
+                onClick={() => attempt(handleSubmit)}
+                disabled={submitting}
+                className="flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.97] disabled:opacity-60"
               >
                 {submitting ? 'Submitting…' : isWaitlist ? 'Join waiting list' : 'Submit registration'}
               </button>

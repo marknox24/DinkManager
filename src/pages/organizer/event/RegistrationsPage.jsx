@@ -60,6 +60,8 @@ import TransferBadge from '../../../components/organizer/TransferBadge';
 import TransferPlayerModal from '../../../components/organizer/TransferPlayerModal';
 import RefundRegistrationModal from '../../../components/organizer/RefundRegistrationModal';
 import { refundLine } from '../../../utils/refunds';
+import { offeredShirtSizes, shirtSizeLine, tallyShirtSizes } from '../../../utils/shirtSizes';
+import ShirtSizeTally from '../../../components/organizer/ShirtSizeTally';
 import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/player/RegistrationStatusBadge';
 import { PLAN_LIMITS } from '../../../data/plans';
 
@@ -303,6 +305,7 @@ function CategorySection({
                           )}
                           {r.address && <div className="text-xs text-ink-400">{r.address}</div>}
                           {r.club_name && <div className="text-xs text-ink-500 2xl:hidden">{r.club_name}</div>}
+                          {shirtSizeLine(r) && <div className="text-xs text-ink-500">T-shirt: {shirtSizeLine(r)}</div>}
                           {r.refunded_at && refundLine(r, cat.fee_currency) && (
                             <div className={`mt-1 flex items-center gap-1 text-xs ${r.status === 'refunded' ? 'font-semibold text-slate-600' : 'text-ink-400'}`}>
                               <RotateCcw size={11} className="shrink-0" /> {r.status === 'refunded' ? 'Refunded' : 'Previously refunded'} {refundLine(r, cat.fee_currency)}
@@ -727,6 +730,8 @@ export default function RegistrationsPage() {
         <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
       ) : (
         <>
+          {event?.ask_shirt_size && <ShirtSizeTally tally={tallyShirtSizes(registrations)} />}
+
           <div className="relative mb-4">
             <Search size={20} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-ink-300" />
             <input
@@ -835,6 +840,7 @@ export default function RegistrationsPage() {
 
       {editingReg && (
         <EditRegistrationModal
+            shirtSizes={event?.ask_shirt_size ? offeredShirtSizes(event) : null}
           registration={editingReg}
           categories={categories}
           inBracket={Boolean(bracketAssignments[editingReg.id])}

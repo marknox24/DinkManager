@@ -18,6 +18,7 @@ import Select from '../../../components/ui/Select';
 import Switch from '../../../components/ui/Switch';
 import Tabs from '../../../components/ui/Tabs';
 import CategoryPlayOrderFields from '../../../components/organizer/CategoryPlayOrderFields';
+import RegistrationSettingsPanel from '../../../components/organizer/RegistrationSettingsPanel';
 import { playOrderSummary } from '../../../utils/bracketSets';
 
 function parseYmd(ymd) {
@@ -623,6 +624,11 @@ export default function SettingsPage() {
                     </div>
                   </div>
                 ),
+              },
+              {
+                id: 'registration',
+                label: 'Registration',
+                content: <RegistrationSettingsPanel event={event} onSaved={setEvent} disabled={isLocked} />,
               },
               {
                 id: 'match-play',

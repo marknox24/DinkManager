@@ -13,7 +13,9 @@ function isDoublesFormat(matchType) {
 // inBracket: already placed in a bracket. Changing the category here would
 // leave their team behind in the old bracket, so that goes through Transfer
 // category instead (which moves the team and its matches too).
-export default function EditRegistrationModal({ registration, categories, inBracket = false, onSave, onClose }) {
+// shirtSizes: the sizes the event offers, when it asks for T-shirt sizes
+// (null otherwise, and the size fields aren't shown).
+export default function EditRegistrationModal({ registration, categories, inBracket = false, shirtSizes = null, onSave, onClose }) {
   const [categoryId, setCategoryId] = useState(registration.category_id);
   const [player1, setPlayer1] = useState(registration.player_name);
   const [player2, setPlayer2] = useState(registration.player2_name || '');
@@ -23,6 +25,8 @@ export default function EditRegistrationModal({ registration, categories, inBrac
   const [address, setAddress] = useState(registration.address || '');
   const [profile1, setProfile1] = useState(registration.player_social_url || '');
   const [profile2, setProfile2] = useState(registration.player2_social_url || '');
+  const [shirt1, setShirt1] = useState(registration.player1_shirt_size || '');
+  const [shirt2, setShirt2] = useState(registration.player2_shirt_size || '');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -35,6 +39,8 @@ export default function EditRegistrationModal({ registration, categories, inBrac
     setAddress(registration.address || '');
     setProfile1(registration.player_social_url || '');
     setProfile2(registration.player2_social_url || '');
+    setShirt1(registration.player1_shirt_size || '');
+    setShirt2(registration.player2_shirt_size || '');
   }, [registration]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
@@ -56,6 +62,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
         address: address.trim() || null,
         player_social_url: normalizeProfileUrl(profile1),
         player2_social_url: isDoubles ? normalizeProfileUrl(profile2) : null,
+        ...(shirtSizes ? { player1_shirt_size: shirt1 || null, player2_shirt_size: isDoubles ? shirt2 || null : null } : {}),
       });
     } finally {
       setSaving(false);
@@ -112,6 +119,27 @@ export default function EditRegistrationModal({ registration, categories, inBrac
           <ProfileLinkField label={isDoubles ? 'Player 1 profile link' : 'Profile link'} value={profile1} onChange={setProfile1} hint="Facebook or other social media" />
           {isDoubles && <ProfileLinkField label="Player 2 profile link" value={profile2} onChange={setProfile2} hint="Facebook or other social media" />}
         </div>
+
+        {shirtSizes && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {[
+              [isDoubles ? 'Player 1 T-shirt size' : 'T-shirt size', shirt1, setShirt1],
+              ...(isDoubles ? [['Player 2 T-shirt size', shirt2, setShirt2]] : []),
+            ].map(([label, value, set]) => (
+              <FormField key={label} label={label}>
+                <Select value={value} onChange={(e) => set(e.target.value)} className={inputClass}>
+                  <option value="">No size</option>
+                  {/* Keep a size the event no longer offers, so editing doesn't drop it. */}
+                  {[...shirtSizes, ...(value && !shirtSizes.includes(value) ? [value] : [])].map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ))}
+          </div>
+        )}
 
         <div className="mt-2 flex justify-end gap-2.5">
           <button onClick={onClose} className="rounded-full px-4 py-2 text-sm font-semibold text-ink-600 transition hover:bg-ink-100">

@@ -123,6 +123,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                 onUpload={handleImageUpload}
                 uploading={uploadingImage}
                 className="h-20 w-20"
+            showLimit={false}
                 emptyIcon={ImagePlus}
                 emptyLabel="Upload"
               />

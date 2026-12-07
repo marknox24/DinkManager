@@ -85,6 +85,7 @@ export default function SponsorFormModal({ eventId, sponsor, onSave, onClose }) 
             onUpload={handleLogoUpload}
             uploading={uploadingLogo}
             className="h-16 w-16"
+            showLimit={false}
             emptyIcon={ImagePlus}
             emptyLabel="Upload logo"
           />

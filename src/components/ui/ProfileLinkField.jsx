@@ -1,15 +1,18 @@
 import { useState } from 'react';
-import FormField, { inputClass } from './FormField';
+import FormField, { inputClass, invalidInputClass } from './FormField';
 import { isValidProfileUrl, PROFILE_URL_MAX } from '../../utils/socialProfile';
 
 // One player's Facebook or social media profile link. The problem with a
 // link only shows once the player has left the field, so it doesn't nag
-// mid-typing.
-export default function ProfileLinkField({ label, value, onChange, required = false, hint }) {
+// mid-typing. `checkNow` is set by the form once the player has tried to
+// continue: then an empty required link is flagged too.
+export default function ProfileLinkField({ label, value, onChange, required = false, hint, checkNow = false }) {
   const [touched, setTouched] = useState(false);
-  const invalid = touched && !isValidProfileUrl(value);
+  const badLink = (touched || checkNow) && !isValidProfileUrl(value);
+  const missing = checkNow && required && !value.trim();
+  const error = badLink ? 'Paste the full profile link, for example facebook.com/yourname.' : missing ? 'Add this player’s profile link.' : null;
   return (
-    <FormField label={`${label}${required ? ' *' : ''}`} hint={invalid ? null : hint}>
+    <FormField label={label} required={required} hint={hint} error={error}>
       <input
         type="url"
         inputMode="url"
@@ -21,10 +24,9 @@ export default function ProfileLinkField({ label, value, onChange, required = fa
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => setTouched(true)}
-        aria-invalid={invalid}
-        className={`${inputClass} ${invalid ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-100' : ''}`}
+        aria-invalid={Boolean(error)}
+        className={`${inputClass} ${error ? invalidInputClass : ''}`}
       />
-      {invalid && <p className="text-[11px] font-semibold text-rose-600">Paste the full profile link, for example facebook.com/yourname.</p>}
     </FormField>
   );
 }
