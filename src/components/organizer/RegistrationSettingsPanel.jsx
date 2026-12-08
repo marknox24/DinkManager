@@ -88,13 +88,17 @@ export default function RegistrationSettingsPanel({ event, onSaved, disabled = f
 
   return (
     <div className="flex flex-col gap-5">
-      <Card icon={ClipboardList} title="Required information" subtitle="What players must fill in on the registration form. Player names and phone number are always required.">
+      <Card
+        icon={ClipboardList}
+        title="Required information"
+        subtitle="Switched on, players must fill it in. Switched off, it isn't on the registration form at all. Player names and phone number are always asked."
+      >
         <div className="flex flex-col gap-2">
           <SettingRow
             title="Email address"
-            description={event.require_email !== false ? 'Required. Players can’t register without one.' : 'Optional. Players may leave it blank.'}
+            description={event.require_email !== false ? 'Required. Players can’t register without one.' : 'Off. Not shown on the registration form.'}
             checked={event.require_email !== false}
-            onChange={(on) => save({ require_email: on }, on ? 'Email is now required' : 'Email is now optional')}
+            onChange={(on) => save({ require_email: on }, on ? 'Email is now required' : 'Email is no longer asked')}
             disabled={locked}
           />
           <SettingRow
@@ -102,19 +106,19 @@ export default function RegistrationSettingsPanel({ event, onSaved, disabled = f
             description={
               event.require_id_photo !== false
                 ? 'Required for each player (player 1 and player 2 on a doubles entry).'
-                : 'Optional. Players may skip the ID photo.'
+                : 'Off. Not shown on the registration form.'
             }
             checked={event.require_id_photo !== false}
-            onChange={(on) => save({ require_id_photo: on }, on ? 'ID photos are now required' : 'ID photos are now optional')}
+            onChange={(on) => save({ require_id_photo: on }, on ? 'ID photos are now required' : 'ID photos are no longer asked')}
             disabled={locked}
           />
           <SettingRow
             title="Facebook or social media profile"
             description={
-              event.require_social_profile ? 'Required. Each player must link a public profile.' : 'Optional. Players may add a profile link if they want.'
+              event.require_social_profile ? 'Required. Each player must link a public profile.' : 'Off. Not shown on the registration form.'
             }
             checked={Boolean(event.require_social_profile)}
-            onChange={(on) => save({ require_social_profile: on }, on ? 'Profile link is now required' : 'Profile link is now optional')}
+            onChange={(on) => save({ require_social_profile: on }, on ? 'Profile link is now required' : 'Profile link is no longer asked')}
             disabled={locked}
           />
         </div>

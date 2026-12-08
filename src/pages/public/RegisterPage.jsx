@@ -154,23 +154,25 @@ export default function RegisterPage() {
   const step = Math.min(rawStep, steps.length - 1);
 
   const isDoubles = /doubles/i.test(selectedCategory?.match_type || '');
-  const profileRequired = Boolean(event?.require_social_profile);
-  // Registration settings (event Settings > Registration). Email and ID
-  // photos were always required, so an event without the columns keeps that.
-  const emailRequired = event?.require_email !== false;
-  const idPhotoRequired = event?.require_id_photo !== false;
+  // Registration settings (event Settings > Registration). Each switch asks
+  // for the field and requires it; switched off, the field isn't on the form
+  // at all. Email and ID photos were always asked, so an event without the
+  // columns keeps them.
+  const askProfile = Boolean(event?.require_social_profile);
+  const askEmail = event?.require_email !== false;
+  const askIdPhoto = event?.require_id_photo !== false;
   const askShirt = Boolean(event?.ask_shirt_size);
   const shirtRequired = askShirt && event?.require_shirt_size !== false;
-  const emailOk = /\S+@\S+\.\S+/.test(email) || (!emailRequired && !email.trim());
+  const emailOk = !askEmail || /\S+@\S+\.\S+/.test(email);
 
   const canProceedFromStep = (i) => {
     if (steps[i] === 'Category') return !!categoryId;
     if (steps[i] === 'Your details') {
       const namesOk = isDoubles ? player1Name.trim() && player2Name.trim() : player1Name.trim();
-      const photosOk = !idPhotoRequired || (isDoubles ? !!player1PhotoPath && !!player2PhotoPath : !!player1PhotoPath);
+      const photosOk = !askIdPhoto || (isDoubles ? !!player1PhotoPath && !!player2PhotoPath : !!player1PhotoPath);
       const shirtsOk = !shirtRequired || (player1Shirt && (!isDoubles || player2Shirt));
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
-      const profilesOk = profiles.every((p) => isValidProfileUrl(p) && (!profileRequired || p.trim()));
+      const profilesOk = !askProfile || profiles.every((p) => isValidProfileUrl(p) && p.trim());
       return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed;
     }
     if (steps[i] === 'More info') return fields.every((f) => !f.required || (customValues[f.id] && String(customValues[f.id]).trim()));
@@ -188,14 +190,14 @@ export default function RegisterPage() {
       if (isDoubles && !player2Name.trim()) m.player2Name = 'Enter player 2’s name.';
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       profiles.forEach((p, i) => {
-        if ((profileRequired && !p.trim()) || !isValidProfileUrl(p)) m[`profile${i + 1}`] = true;
+        if (askProfile && (!p.trim() || !isValidProfileUrl(p))) m[`profile${i + 1}`] = true;
       });
       if (!emailOk) m.email = email.trim() ? 'Enter a valid email, like name@example.com.' : 'Enter your email address.';
       if (!phone.trim()) m.phone = 'Enter a phone number.';
       if (shirtRequired && !player1Shirt) m.player1Shirt = isDoubles ? 'Pick player 1’s T-shirt size.' : 'Pick your T-shirt size.';
       if (shirtRequired && isDoubles && !player2Shirt) m.player2Shirt = 'Pick player 2’s T-shirt size.';
-      if (idPhotoRequired && !player1PhotoPath) m.player1Photo = isDoubles ? 'Upload player 1’s ID photo.' : 'Upload a photo of your ID.';
-      if (idPhotoRequired && isDoubles && !player2PhotoPath) m.player2Photo = 'Upload player 2’s ID photo.';
+      if (askIdPhoto && !player1PhotoPath) m.player1Photo = isDoubles ? 'Upload player 1’s ID photo.' : 'Upload a photo of your ID.';
+      if (askIdPhoto && isDoubles && !player2PhotoPath) m.player2Photo = 'Upload player 2’s ID photo.';
       if (!termsAgreed) m.terms = 'Tick the box to agree to the Terms and Privacy Policy.';
     }
     if (label === 'More info') {
@@ -302,13 +304,13 @@ export default function RegisterPage() {
         phone: phone.trim(),
         club_name: clubName.trim() || null,
         address: address.trim() || null,
-        player_social_url: normalizeProfileUrl(player1Profile),
-        player2_social_url: isDoubles ? normalizeProfileUrl(player2Profile) : null,
+        player_social_url: askProfile ? normalizeProfileUrl(player1Profile) : null,
+        player2_social_url: askProfile && isDoubles ? normalizeProfileUrl(player2Profile) : null,
         custom_field_values: customValues,
         player_id: isPlayer ? user.id : null,
-        photo_path: player1PhotoPath,
+        photo_path: askIdPhoto ? player1PhotoPath : null,
         ...(askShirt ? { player1_shirt_size: player1Shirt || null, player2_shirt_size: isDoubles ? player2Shirt || null : null } : {}),
-        player2_photo_path: isDoubles ? player2PhotoPath : null,
+        player2_photo_path: askIdPhoto && isDoubles ? player2PhotoPath : null,
         payment_proof_path: isWaitlist ? null : paymentProofPath,
       });
       noteRosterChanged(event.id);
@@ -575,33 +577,39 @@ export default function RegisterPage() {
                   />
                 </FormField>
               )}
-              <ProfilePublicNotice required={profileRequired} />
-              <ProfileLinkField
-                label={isDoubles ? 'Player 1 Facebook or social media profile' : 'Facebook or social media profile'}
-                value={player1Profile}
-                onChange={setPlayer1Profile}
-                required={profileRequired}
-                hint={profileRequired ? 'Required' : 'Optional'}
-                checkNow={showErrors}
-              />
-              {isDoubles && (
-                <ProfileLinkField
-                  label="Player 2 Facebook or social media profile"
-                  value={player2Profile}
-                  onChange={setPlayer2Profile}
-                  required={profileRequired}
-                  hint={profileRequired ? 'Required' : 'Optional'}
-                  checkNow={showErrors}
-                />
+              {askProfile && (
+                <>
+                  <ProfilePublicNotice required />
+                  <ProfileLinkField
+                    label={isDoubles ? 'Player 1 Facebook or social media profile' : 'Facebook or social media profile'}
+                    value={player1Profile}
+                    onChange={setPlayer1Profile}
+                    required
+                    hint="Required"
+                    checkNow={showErrors}
+                  />
+                  {isDoubles && (
+                    <ProfileLinkField
+                      label="Player 2 Facebook or social media profile"
+                      value={player2Profile}
+                      onChange={setPlayer2Profile}
+                      required
+                      hint="Required"
+                      checkNow={showErrors}
+                    />
+                  )}
+                </>
               )}
               {duplicateError && (
                 <div className="flex items-start gap-2 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {duplicateError}
                 </div>
               )}
-              <FormField label="Email" required={emailRequired} hint={emailRequired ? null : 'Optional'} error={missing.email}>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(missing.email)} className={fieldClass('email')} />
-              </FormField>
+              {askEmail && (
+                <FormField label="Email" required error={missing.email}>
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(missing.email)} className={fieldClass('email')} />
+                </FormField>
+              )}
               <FormField label="Phone number" required hint="Required — the fastest way for the organizer to reach you." error={missing.phone}>
                 <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(missing.phone)} className={fieldClass('phone')} />
               </FormField>
@@ -624,49 +632,53 @@ export default function RegisterPage() {
                   errors={{ player1: missing.player1Shirt, player2: missing.player2Shirt }}
                 />
               )}
-              <FormField
-                label={isDoubles ? 'Player 1 ID photo' : 'ID photo'}
-                required={idPhotoRequired}
-                hint={idPhotoRequired ? 'Required — for identity confirmation.' : 'Optional — for identity confirmation.'}
-                error={missing.player1Photo}
-              >
-                <ImageDropzone
-                  invalid={Boolean(missing.player1Photo)}
-                  imagePath={player1PhotoPath}
-                  getUrl={() => player1PhotoPreviewUrl}
-                  onUpload={handlePlayer1PhotoChange}
-                  uploading={uploadingPlayer1Photo}
-                  onRemove={() => {
-                    setPlayer1PhotoPath(null);
-                    setPlayer1PhotoPreviewUrl(null);
-                  }}
-                  className="h-32 w-full"
-                  emptyIcon={IdCard}
-                  emptyLabel="Choose photo"
-                />
-              </FormField>
-              {isDoubles && (
+              {askIdPhoto && (
+                <>
                 <FormField
-                  label="Player 2 ID photo"
-                  required={idPhotoRequired}
-                  hint={idPhotoRequired ? 'Required — for identity confirmation.' : 'Optional — for identity confirmation.'}
-                  error={missing.player2Photo}
+                  label={isDoubles ? 'Player 1 ID photo' : 'ID photo'}
+                  required
+                  hint="Required — for identity confirmation."
+                  error={missing.player1Photo}
                 >
                   <ImageDropzone
-                    invalid={Boolean(missing.player2Photo)}
-                    imagePath={player2PhotoPath}
-                    getUrl={() => player2PhotoPreviewUrl}
-                    onUpload={handlePlayer2PhotoChange}
-                    uploading={uploadingPlayer2Photo}
+                    invalid={Boolean(missing.player1Photo)}
+                    imagePath={player1PhotoPath}
+                    getUrl={() => player1PhotoPreviewUrl}
+                    onUpload={handlePlayer1PhotoChange}
+                    uploading={uploadingPlayer1Photo}
                     onRemove={() => {
-                      setPlayer2PhotoPath(null);
-                      setPlayer2PhotoPreviewUrl(null);
+                      setPlayer1PhotoPath(null);
+                      setPlayer1PhotoPreviewUrl(null);
                     }}
                     className="h-32 w-full"
                     emptyIcon={IdCard}
                     emptyLabel="Choose photo"
                   />
                 </FormField>
+                {isDoubles && (
+                  <FormField
+                    label="Player 2 ID photo"
+                    required
+                    hint="Required — for identity confirmation."
+                    error={missing.player2Photo}
+                  >
+                    <ImageDropzone
+                      invalid={Boolean(missing.player2Photo)}
+                      imagePath={player2PhotoPath}
+                      getUrl={() => player2PhotoPreviewUrl}
+                      onUpload={handlePlayer2PhotoChange}
+                      uploading={uploadingPlayer2Photo}
+                      onRemove={() => {
+                        setPlayer2PhotoPath(null);
+                        setPlayer2PhotoPreviewUrl(null);
+                      }}
+                      className="h-32 w-full"
+                      emptyIcon={IdCard}
+                      emptyLabel="Choose photo"
+                    />
+                  </FormField>
+                )}
+                </>
               )}
               <label
                 data-invalid={missing.terms ? 'true' : undefined}

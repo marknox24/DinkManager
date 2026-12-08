@@ -973,7 +973,7 @@ export default function EventEditorPage() {
                 <div>
                   <div className="text-sm font-semibold text-ink-800">Require a Facebook or social media profile</div>
                   <div className="text-xs text-ink-500">
-                    Players must link a public profile for each player on the entry, so you can look into their history. When off, the link is optional.
+                    Players must link a public profile for each player on the entry, so you can look into their history. When off, the registration form doesn’t ask for it.
                   </div>
                 </div>
                 <Switch checked={!!event.require_social_profile} onChange={(on) => saveField({ require_social_profile: on })} />
