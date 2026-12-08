@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bracketCourtMap, bracketCourtOf, bracketSetOf, bracketSets, categoryCourts, compareForPlay, playOrderSummary, poolLetters, setsEnabled } from './bracketSets.js';
+import { bracketCourtMap, bracketCourtOf, bracketSetOf, bracketSets, categoryCourts, compareForPlay, planCourtsAcrossCategories, playOrderSummary, poolLetters, setsEnabled } from './bracketSets.js';
 
 const EIGHT = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const sets = (size, letters) => bracketSets({ brackets_at_once: size }, letters).map((s) => s.letters.join(''));
@@ -82,4 +82,43 @@ test('one court per bracket: a court finishes one bracket, then plays the next',
     ['A1', 'A3', 'D1', 'E1']
   );
   assert.equal(playOrderSummary(cat, event, five), 'One court per bracket: A→1, B→2, C→3, D→1, E→2');
+});
+
+test('court plan across categories: blocks sized by bracket count', () => {
+  const six = [1, 2, 3, 4, 5, 6];
+  assert.deepEqual(
+    planCourtsAcrossCategories(
+      [
+        { id: 'men', letters: ['A', 'B', 'C'] },
+        { id: 'women', letters: ['A', 'B', 'C'] },
+      ],
+      six
+    ),
+    { men: { A: 1, B: 2, C: 3 }, women: { A: 4, B: 5, C: 6 } }
+  );
+  // 5 + 2 brackets on 4 courts: 3 courts and 1 court.
+  assert.deepEqual(
+    planCourtsAcrossCategories(
+      [
+        { id: 'men', letters: ['A', 'B', 'C', 'D', 'E'] },
+        { id: 'women', letters: ['A', 'B'] },
+      ],
+      [1, 2, 3, 4]
+    ),
+    { men: { A: 1, B: 2, C: 3, D: 1, E: 2 }, women: { A: 4, B: 4 } }
+  );
+  // More courts than brackets: spare courts stay free.
+  assert.deepEqual(planCourtsAcrossCategories([{ id: 'x', letters: ['A', 'B'] }], six), { x: { A: 1, B: 2 } });
+  // Fewer courts than categories: brackets take the next court in turn.
+  assert.deepEqual(
+    planCourtsAcrossCategories(
+      [
+        { id: 'a', letters: ['A'] },
+        { id: 'b', letters: ['A'] },
+        { id: 'c', letters: ['A'] },
+      ],
+      [1, 2]
+    ),
+    { a: { A: 1 }, b: { A: 2 }, c: { A: 1 } }
+  );
 });

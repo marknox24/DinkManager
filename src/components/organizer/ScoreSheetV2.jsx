@@ -104,7 +104,7 @@ export default function ScoreSheetV2({ eventName, category, bracketLetter, match
       <span className="absolute bottom-0 right-0 w-[4%] border-t border-black" />
 
       <div className="flex h-full shrink-0 gap-[5px] py-[3%]">
-        <SideColumn start={<SideField label="Event name" value={eventName} />} end={<SideField label="Court no." />} />
+        <SideColumn start={<SideField label="Event name" value={eventName} />} end={<SideField label="Court no." value={match?.planned_court ? String(match.planned_court) : undefined} />} />
         <SideColumn start={<SideField label="Game no." value={gameNo} />} />
         <SideColumn start={<SideField label="Category:" value={categoryText} />} />
         <SideColumn start={<SideField label="Format:" />} />

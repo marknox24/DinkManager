@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import RoundRobinScoreSheet from './RoundRobinScoreSheet';
 import ScoreSheetV2, { V2_STRIPS_PER_PAGE } from './ScoreSheetV2';
-import { matchLevelLabel } from '../../data/playoffApi';
+import { sheetBanner } from '../../utils/scoreSheets';
 
 // Printable Round Robin score sheets for a whole category (every pool
 // bracket, not just one) — portaled straight to <body> and printed via
@@ -54,7 +54,7 @@ export default function RoundRobinScoreSheets({ eventName, category, matches, te
             category={category}
             bracketLetter={m.bracket_letter}
             match={m}
-            roundLabel={i === 0 || m.round_number !== matches[i - 1].round_number ? matchLevelLabel(m) : null}
+            roundLabel={sheetBanner(m, matches[i - 1])}
             style={{ breakInside: 'avoid' }}
             className={i > 0 ? 'mt-2 border-t border-dashed border-ink-300 pt-2' : ''}
           />

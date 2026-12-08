@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Clock, Layers, LayoutGrid, MapPin } from 'lucide-react';
 import Select from '../ui/Select';
 import Switch from '../ui/Switch';
@@ -34,7 +34,22 @@ export default function CategoryPlayOrderFields({ category, event, letters = [],
   const courtOf = perBracket ? bracketCourtMap(category, event, letters) : new Map();
   const hasManualPicks = perBracket && Object.keys(category.bracket_courts).length > 0;
   // Picking one bracket's court keeps every other bracket where it is now.
-  const pickCourt = (letter, court) => save({ bracket_courts: { ...Object.fromEntries(courtOf), [letter]: court } });
+  // The last picks are remembered, so switching to Share courts and back in
+  // the same visit brings them back.
+  const lastPicks = useRef(perBracket ? category.bracket_courts : null);
+  const pickCourt = (letter, court) => {
+    const picks = { ...Object.fromEntries(courtOf), [letter]: court };
+    lastPicks.current = picks;
+    save({ bracket_courts: picks });
+  };
+  const chooseMode = (mode) => {
+    if (mode === 'bracket' && !perBracket) save({ bracket_courts: lastPicks.current || {} });
+    if (mode === 'shared' && perBracket) save({ bracket_courts: null });
+  };
+  const modeCard = (active) =>
+    `flex flex-col items-start gap-0.5 rounded-xl px-3.5 py-2.5 text-left ring-1 transition-[background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] disabled:opacity-50 ${
+      active ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-ink-200 hover:ring-brand-300'
+    }`;
 
   const save = async (patch) => {
     const before = Object.fromEntries(Object.keys(patch).map((k) => [k, category[k] ?? null]));
@@ -114,17 +129,27 @@ export default function CategoryPlayOrderFields({ category, event, letters = [],
 
       {showBracketCourts && (
         <div>
-          <div className="flex items-center justify-between gap-3">
-            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">
-              <LayoutGrid size={13} /> One court per bracket
-            </p>
-            <Switch checked={perBracket} disabled={disabled} onChange={(next) => save({ bracket_courts: next ? {} : null })} />
-          </div>
-          <p className="mt-1 text-[11px] text-ink-500">
-            {perBracket
-              ? 'Each bracket plays all its matches on one court, so its players stay put. With more brackets than courts, a court finishes one bracket, then plays the next.'
-              : 'Off: brackets share the courts above.'}
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">
+            <LayoutGrid size={13} /> How brackets use the courts
           </p>
+          <div role="radiogroup" aria-label="How brackets use the courts" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button type="button" role="radio" aria-checked={!perBracket} disabled={disabled} onClick={() => chooseMode('shared')} className={modeCard(!perBracket)}>
+              <span className="text-sm font-bold text-ink-900">Share courts</span>
+              <span className="text-[11px] text-ink-500">Brackets share the courts above, and can play in sets.</span>
+            </button>
+            <button type="button" role="radio" aria-checked={perBracket} disabled={disabled} onClick={() => chooseMode('bracket')} className={modeCard(perBracket)}>
+              <span className="flex items-center gap-1.5 text-sm font-bold text-ink-900">
+                One court per bracket
+                <span className="rounded-full bg-brand-600 px-1.5 py-px text-[9px] font-extrabold uppercase leading-[14px] tracking-wider text-white">New</span>
+              </span>
+              <span className="text-[11px] text-ink-500">Each bracket stays on its own court.</span>
+            </button>
+          </div>
+          {perBracket && (
+            <p className="mt-2 text-[11px] text-ink-500">
+              Each bracket plays all its matches on one court, so its players stay put. With more brackets than courts, a court finishes one bracket, then plays the next.
+            </p>
+          )}
           {perBracket &&
             (poolCount === 0 ? (
               <p className="mt-2 text-[11px] font-semibold text-ink-400">Courts are assigned once the brackets are drawn.</p>

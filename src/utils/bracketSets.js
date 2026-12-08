@@ -189,3 +189,41 @@ export function playOrderSummary(category, event, letters) {
   if (category?.start_time) parts.push(`from ${formatClock(category.start_time)}`);
   return parts.length ? parts.join(' · ') : null;
 }
+
+// Court plan across several categories (Match List › Court plan). `groups`
+// are [{ id, letters }] in category order; `courts` the event's courts.
+// Each category gets its own block of courts, sized by how many brackets it
+// has (at least one court each, never more courts than brackets), and its
+// brackets take those courts in turn. With fewer courts than categories,
+// every bracket simply takes the next court in turn. Returns
+// { [categoryId]: { [letter]: court } }.
+export function planCourtsAcrossCategories(groups, courts) {
+  const plan = {};
+  const active = groups.filter((g) => g.letters.length > 0);
+  if (active.length === 0 || courts.length === 0) return plan;
+  if (courts.length < active.length) {
+    let i = 0;
+    for (const g of active) {
+      plan[g.id] = {};
+      for (const l of g.letters) plan[g.id][l] = courts[i++ % courts.length];
+    }
+    return plan;
+  }
+  const total = active.reduce((sum, g) => sum + g.letters.length, 0);
+  const shares = active.map((g) => ({ g, n: 1, want: (courts.length * g.letters.length) / total }));
+  let left = courts.length - active.length;
+  while (left > 0) {
+    const open = shares.filter((s) => s.n < s.g.letters.length);
+    if (open.length === 0) break; // more courts than brackets: the rest stay free
+    open.sort((a, b) => b.want - b.n - (a.want - a.n));
+    open[0].n += 1;
+    left -= 1;
+  }
+  let next = 0;
+  for (const s of shares) {
+    const block = courts.slice(next, next + s.n);
+    next += s.n;
+    plan[s.g.id] = Object.fromEntries(s.g.letters.map((l, i) => [l, block[i % block.length]]));
+  }
+  return plan;
+}

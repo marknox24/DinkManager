@@ -75,7 +75,7 @@ export default function RoundRobinScoreSheet({ category, bracketLetter, match, r
               generated — left blank for the umpire/organizer to fill in by
               hand, same as Umpire Name. */}
           <p className="flex items-center gap-1.5">
-            Court: <BlankField width="w-14" />
+            Court: {match?.planned_court ? <span className="font-bold">{match.planned_court}</span> : <BlankField width="w-14" />}
           </p>
           <p className="flex items-center gap-1.5">
             Umpire Name: <BlankField width="w-28" />
