@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Clock, Layers, MapPin } from 'lucide-react';
+import { Clock, Layers, LayoutGrid, MapPin } from 'lucide-react';
 import Select from '../ui/Select';
 import Switch from '../ui/Switch';
 import { useToast } from '../../context/ToastContext';
 import { updateCategory } from '../../data/eventsApi';
 import { usableCourts } from '../../utils/courts';
-import { bracketSets, categoryCourts, courtsLabel, formatClock, setsEnabled } from '../../utils/bracketSets';
+import { bracketCourtMap, bracketSets, categoryCourts, courtPerBracket, courtsLabel, formatClock, setsEnabled } from '../../utils/bracketSets';
 
 // A category's play order: when it starts, which courts it uses, and whether
 // its brackets play in sets (A, B, C first, then D, E, F, ...). Nothing here
@@ -17,7 +17,9 @@ import { bracketSets, categoryCourts, courtsLabel, formatClock, setsEnabled } fr
 // picker in Settings. `onChange(patch)` keeps the parent's copy of the
 // category in step (and is called again with the old values if the save
 // fails). `letters` are the category's pool letters (empty before the draw).
-export default function CategoryPlayOrderFields({ category, event, letters = [], onChange, disabled = false }) {
+// `showBracketCourts` adds "One court per bracket" (only offered in the
+// Match List Generate popup).
+export default function CategoryPlayOrderFields({ category, event, letters = [], onChange, disabled = false, showBracketCourts = false }) {
   const { pushToast } = useToast();
   const [saving, setSaving] = useState(false);
   const totalCourts = Math.max(1, usableCourts(event));
@@ -28,6 +30,11 @@ export default function CategoryPlayOrderFields({ category, event, letters = [],
   // Before the draw the pool count isn't known: offer up to 8 (or the courts).
   const maxPerSet = Math.max(poolCount || 8, courts.length);
   const sets = poolCount ? bracketSets(category, letters) : [];
+  const perBracket = courtPerBracket(category);
+  const courtOf = perBracket ? bracketCourtMap(category, event, letters) : new Map();
+  const hasManualPicks = perBracket && Object.keys(category.bracket_courts).length > 0;
+  // Picking one bracket's court keeps every other bracket where it is now.
+  const pickCourt = (letter, court) => save({ bracket_courts: { ...Object.fromEntries(courtOf), [letter]: court } });
 
   const save = async (patch) => {
     const before = Object.fromEntries(Object.keys(patch).map((k) => [k, category[k] ?? null]));
@@ -105,6 +112,60 @@ export default function CategoryPlayOrderFields({ category, event, letters = [],
         {totalCourts > 1 && <p className="mt-1.5 text-[11px] text-ink-400">Pick courts so another category can play on the others at the same time.</p>}
       </div>
 
+      {showBracketCourts && (
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">
+              <LayoutGrid size={13} /> One court per bracket
+            </p>
+            <Switch checked={perBracket} disabled={disabled} onChange={(next) => save({ bracket_courts: next ? {} : null })} />
+          </div>
+          <p className="mt-1 text-[11px] text-ink-500">
+            {perBracket
+              ? 'Each bracket plays all its matches on one court, so its players stay put. With more brackets than courts, a court finishes one bracket, then plays the next.'
+              : 'Off: brackets share the courts above.'}
+          </p>
+          {perBracket &&
+            (poolCount === 0 ? (
+              <p className="mt-2 text-[11px] font-semibold text-ink-400">Courts are assigned once the brackets are drawn.</p>
+            ) : (
+              <>
+                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+                  {letters.map((letter) => (
+                    <label key={letter} className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-ink-200">
+                      <span className="whitespace-nowrap text-xs font-bold text-ink-700">Bracket {letter}</span>
+                      <Select
+                        value={courtOf.get(letter)}
+                        disabled={disabled}
+                        onChange={(e) => pickCourt(letter, Number(e.target.value))}
+                        aria-label={`Court for Bracket ${letter}`}
+                        className="shrink-0 rounded-lg border border-ink-200 bg-white py-1 pl-2 text-xs font-semibold"
+                      >
+                        {courts.map((n) => (
+                          <option key={n} value={n}>
+                            Court {n}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  ))}
+                </div>
+                {hasManualPicks && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => save({ bracket_courts: {} })}
+                    className="mt-2 text-xs font-bold text-brand-700 transition hover:text-brand-800 disabled:opacity-50"
+                  >
+                    Auto-assign courts
+                  </button>
+                )}
+              </>
+            ))}
+        </div>
+      )}
+
+      {!perBracket && (
       <div>
         <div className="flex items-center justify-between gap-3">
           <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">
@@ -148,6 +209,7 @@ export default function CategoryPlayOrderFields({ category, event, letters = [],
           </div>
         )}
       </div>
+      )}
       {saving && <p className="-mt-2 text-[11px] text-ink-400">Saving…</p>}
     </div>
   );

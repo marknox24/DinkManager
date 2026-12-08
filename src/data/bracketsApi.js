@@ -766,6 +766,16 @@ export async function generateRoundRobinMatchList(categoryId) {
 // balanced matchups when the target went up, and — when it went down —
 // removal of unplayed matches only (remove_unplayed_matches in schema.sql
 // skips anything started or scored), never a repeat matchup.
+// "Start over" on the Match List: deletes the category's whole match list
+// (and its playoff bracket's teams) so it can be generated fresh. The
+// database refuses once any match has been started or scored (see
+// reset_category_matchlist in schema.sql). Returns how many were deleted.
+export async function resetCategoryMatchlist(categoryId) {
+  const { data, error } = await supabase.rpc('reset_category_matchlist', { p_category_id: categoryId });
+  if (error) throw error;
+  return data;
+}
+
 export async function regenerateMatchListForCategory(categoryId) {
   const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team').eq('id', categoryId).single();
   if (catErr) throw catErr;

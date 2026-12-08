@@ -16,10 +16,24 @@ import { TransferMatchNote } from './TransferBadge';
 // The umpire list marks a recommendation (see UmpirePicker) but picks
 // nobody: the organizer may know who's on a break. `suggestedCourts` (the
 // category's own courts, when it picked some) pre-selects the first free one
-// and labels them; any free court can still be chosen.
-export default function StartMatchModal({ match, categoryName, availableCourts, suggestedCourts = null, availableUmpires, workload, onStart, onClose }) {
+// and labels them; any free court can still be chosen. `bracketCourt` (one
+// court per bracket) is this match's own court: pre-selected when free, and
+// when it's busy the organizer is told and can pick any other free court.
+export default function StartMatchModal({
+  match,
+  categoryName,
+  availableCourts,
+  suggestedCourts = null,
+  bracketCourt = null,
+  availableUmpires,
+  workload,
+  onStart,
+  onClose,
+}) {
   const { pushToast } = useToast();
+  const ownCourtBusy = bracketCourt != null && !availableCourts.includes(bracketCourt);
   const [court, setCourt] = useState(() => {
+    if (bracketCourt != null) return ownCourtBusy ? '' : String(bracketCourt);
     const first = suggestedCourts ? availableCourts.find((c) => suggestedCourts.includes(c)) : null;
     return first ? String(first) : '';
   });
@@ -79,6 +93,11 @@ export default function StartMatchModal({ match, categoryName, availableCourts, 
           </p>
         ) : (
           <div className="flex flex-col gap-4">
+            {ownCourtBusy && (
+              <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
+                Court {bracketCourt} (Bracket {match.bracket_letter}’s court) is in use. Pick another free court, or wait for it to free up.
+              </p>
+            )}
             <FormField label="Court">
               <Select value={court} onChange={(e) => setCourt(e.target.value)} className={inputClass} autoFocus>
                 <option value="" disabled>
@@ -87,7 +106,11 @@ export default function StartMatchModal({ match, categoryName, availableCourts, 
                 {availableCourts.map((c) => (
                   <option key={c} value={c}>
                     Court {c}
-                    {suggestedCourts?.includes(c) ? ` · ${categoryName || 'this category'}'s court` : ''}
+                    {c === bracketCourt
+                      ? ` · Bracket ${match.bracket_letter}’s court`
+                      : bracketCourt == null && suggestedCourts?.includes(c)
+                        ? ` · ${categoryName || 'this category'}'s court`
+                        : ''}
                   </option>
                 ))}
               </Select>

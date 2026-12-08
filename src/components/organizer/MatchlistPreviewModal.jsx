@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, ChevronDown, ListChecks, Sparkles } from 'lucide-react';
 import Modal from '../ui/Modal';
 import CategoryPlayOrderFields from './CategoryPlayOrderFields';
-import { bracketSetOf, playOrderSummary, poolLetters, setsEnabled } from '../../utils/bracketSets';
+import { bracketCourtMap, bracketSetOf, bracketSets, playOrderSummary, poolLetters } from '../../utils/bracketSets';
 import { listMatchesForCategory, planMatchListForCategory } from '../../data/bracketsApi';
 import { MATCH_STATUS, expectedRoundRobin, matchCounts, progressLabel } from '../../utils/scheduling';
 import { resultTag, teamLabel } from '../../utils/match';
@@ -93,7 +93,8 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
   }, [data]);
 
   const letters = useMemo(() => poolLetters(plan?.brackets || []), [plan]);
-  const showSets = setsEnabled(category) && letters.length > category.brackets_at_once;
+  const showSets = bracketSets(category, letters, event).length > 1;
+  const courtOf = useMemo(() => bracketCourtMap(category, event, letters), [category, event, letters]);
   const canEditPlayOrder = Boolean(event && onCategoryChange) && isRR;
   const summary = canEditPlayOrder ? playOrderSummary(category, event, letters) : null;
 
@@ -158,7 +159,7 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
               </button>
               {playOrderOpen && (
                 <div className="border-t border-brand-100 px-4 py-4">
-                  <CategoryPlayOrderFields category={category} event={event} letters={letters} onChange={onCategoryChange} />
+                  <CategoryPlayOrderFields category={category} event={event} letters={letters} onChange={onCategoryChange} showBracketCourts />
                 </div>
               )}
             </section>
@@ -169,9 +170,14 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-100 bg-ink-50/60 px-4 py-3">
                 <h4 className="flex items-center gap-2 font-display text-sm font-bold text-ink-900">
                   Bracket {bracket.letter}
+                  {courtOf.has(bracket.letter) && (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-sans text-[11px] font-bold text-emerald-700">Court {courtOf.get(bracket.letter)}</span>
+                  )}
                   {showSets && (
                     <span className="rounded-full bg-brand-50 px-2 py-0.5 font-sans text-[11px] font-bold text-brand-700">
-                      Set {bracketSetOf(category, bracket.letter, letters) + 1}
+                      {courtOf.size
+                        ? `${['1st', '2nd', '3rd'][bracketSetOf(category, bracket.letter, letters, event)] ?? `${bracketSetOf(category, bracket.letter, letters, event) + 1}th`} on its court`
+                        : `Set ${bracketSetOf(category, bracket.letter, letters) + 1}`}
                     </span>
                   )}
                 </h4>

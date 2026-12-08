@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeftRight, ChevronDown, FileText, Flag, Lock, ListOrdered, Pencil, Printer, Radio, Sparkles, Timer, Trash2, Trophy } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, FileText, Flag, Lock, ListOrdered, Pencil, Printer, Radio, RefreshCw, Sparkles, Timer, Trash2, Trophy } from 'lucide-react';
 import { getUmpireWorkload, listCategories, listUmpires } from '../../../data/eventsApi';
 import {
   generateRoundRobinMatchList,
@@ -9,6 +9,8 @@ import {
   listBracketsForCategory,
   listLiveMatchesForEvent,
   listMatchesForCategory,
+  regenerateMatchListForCategory,
+  resetCategoryMatchlist,
 } from '../../../data/bracketsApi';
 import { PLAYOFF_STAGES, deriveLadderFromPlan, generateStageMatches, getPlayoffStatus, matchLevelLabel, savePlan } from '../../../data/playoffApi';
 import { hasFirstRoundMatchmaking, isPplPlan, semifinalSetupSummary } from '../../../utils/playoffLadder';
@@ -33,6 +35,7 @@ import SemifinalSetupModal from '../../../components/organizer/SemifinalSetupMod
 import FirstRoundSetupModal from '../../../components/organizer/FirstRoundSetupModal';
 import PplSeedingModal from '../../../components/organizer/PplSeedingModal';
 import MatchlistPreviewModal from '../../../components/organizer/MatchlistPreviewModal';
+import RegenerateMatchlistModal from '../../../components/organizer/RegenerateMatchlistModal';
 import RoundRobinScoreSheets from '../../../components/organizer/RoundRobinScoreSheets';
 import BlankScoreSheets from '../../../components/organizer/BlankScoreSheets';
 import {
@@ -58,7 +61,7 @@ import { useNow } from '../../../hooks/useNow';
 import { useOrganizerLiveSync } from '../../../hooks/useOrganizerLiveSync';
 import { isPermanentRejection } from '../../../lib/syncQueue';
 import { usableCourts } from '../../../utils/courts';
-import { bracketSetOf, bracketSets, categoryCourts, compareForPlay, courtsLabel, lettersLabel, playOrderSummary, poolLetters, setsEnabled } from '../../../utils/bracketSets';
+import { bracketCourtMap, bracketSetOf, bracketSets, categoryCourts, compareForPlay, courtPerBracket, courtsLabel, lettersLabel, playOrderSummary, poolLetters } from '../../../utils/bracketSets';
 import { formatDuration } from '../../../utils/format';
 import { clearBlockedReason, forfeitResult, hasDependentMatch } from '../../../utils/forfeit';
 import { workloadFromMatches } from '../../../utils/umpireRotation';
@@ -102,6 +105,7 @@ export default function MatchListPage() {
   const [generating, setGenerating] = useState(false);
   // Generate always goes through the Matchlist Preview first.
   const [generatePreviewOpen, setGeneratePreviewOpen] = useState(false);
+  const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [generatingStage, setGeneratingStage] = useState(null);
   const [confirmingLevel, setConfirmingLevel] = useState(null);
   const [semifinalLevel, setSemifinalLevel] = useState(null); // the Semifinals level whose setup popup is open
@@ -304,13 +308,18 @@ export default function MatchListPage() {
   const categoryCourtList = useMemo(() => (activeCategory ? categoryCourts(activeCategory, event) : []), [activeCategory, event]);
   const courtsForCategory = Math.max(1, categoryCourtList.length || numCourts);
   const letters = useMemo(() => poolLetters(brackets), [brackets]);
-  const setsOn = setsEnabled(activeCategory) && letters.length > activeCategory.brackets_at_once;
+  // Sets: brackets_at_once, or with one court per bracket the "turns" when
+  // brackets outnumber courts (A, B, C first, then D, E after them).
+  const perBracket = courtPerBracket(activeCategory);
+  const playSets = useMemo(() => (activeCategory ? bracketSets(activeCategory, letters, event) : []), [activeCategory, letters, event]);
+  const setsOn = playSets.length > 1;
+  const bracketCourts = useMemo(() => (activeCategory ? bracketCourtMap(activeCategory, event, letters) : new Map()), [activeCategory, event, letters]);
   const playOrder = activeCategory ? playOrderSummary(activeCategory, event, letters) : null;
   // Matches in the order they're played: by set when the brackets play in
   // sets, otherwise exactly as loaded (round → bracket → code).
   const orderedMatches = useMemo(
-    () => (setsOn ? [...matches].sort(compareForPlay(activeCategory, letters)) : matches),
-    [matches, setsOn, activeCategory, letters]
+    () => (setsOn ? [...matches].sort(compareForPlay(activeCategory, letters, event)) : matches),
+    [matches, setsOn, activeCategory, letters, event]
   );
 
   // Matches run several courts at a time, not one after another, so the ETA
@@ -335,16 +344,16 @@ export default function MatchListPage() {
   // remembered open/closed states carry over.
   const rounds = useMemo(() => {
     const grouped = new Map();
-    const sets = setsOn ? bracketSets(activeCategory, letters) : [];
+    const sets = setsOn ? playSets : [];
     (showTransferredOnly ? orderedMatches.filter(involvesTransfer) : orderedMatches).forEach((m) => {
       const r = m.round_number || 1;
-      const set = setsOn ? bracketSetOf(activeCategory, m.bracket_letter, letters) : 0;
+      const set = setsOn ? bracketSetOf(activeCategory, m.bracket_letter, letters, event) : 0;
       const key = setsOn ? `${set}:${r}` : r;
       if (!grouped.has(key)) grouped.set(key, { key, set, round: r, setLetters: sets[set]?.letters ?? null, matches: [] });
       grouped.get(key).matches.push(m);
     });
     return [...grouped.values()].sort((a, b) => a.set - b.set || a.round - b.round);
-  }, [orderedMatches, showTransferredOnly, setsOn, activeCategory, letters]);
+  }, [orderedMatches, showTransferredOnly, setsOn, playSets, activeCategory, letters, event]);
 
   // Score sheets are Round Robin pool play only (see RoundRobinScoreSheet.jsx)
   // — never the knockout/playoff stage — and `matches` already carries both,
@@ -374,6 +383,64 @@ export default function MatchListPage() {
     if (!isLocked) return false;
     pushToast('This event is finished and locked — matches can no longer be edited.', 'error');
     return true;
+  };
+
+  // Regenerate (Match List): Update keeps played matches; Start over deletes
+  // the whole list and rebuilds it, only while nothing has been played.
+  const hasPlayedMatches = matches.some((m) => m.started_at || m.score_a != null || m.score_b != null || m.status === 'in_progress');
+  const reloadAfterRegenerate = () => Promise.all([reloadCategoryData(), loadLiveMatches(), loadBracketProgress(), loadPlayoffStatus()]);
+
+  const openRegenerate = () => {
+    if (blockIfLocked() || blockIfOffline()) return;
+    setRegenerateOpen(true);
+  };
+
+  const handleUpdateMatchlist = async () => {
+    if (blockIfOffline()) return;
+    try {
+      const result = await regenerateMatchListForCategory(activeCategory.id);
+      pushToast(
+        result.added || result.removed
+          ? `Match list updated — ${result.added} ${result.added === 1 ? 'match' : 'matches'} added${result.removed ? `, ${result.removed} outdated removed` : ''}`
+          : 'Match list is already up to date',
+        'success'
+      );
+      setRegenerateOpen(false);
+      await reloadAfterRegenerate();
+    } catch (e) {
+      // Nothing to add or remove is good news here, not an error.
+      if (/^No changes are needed/.test(e.message)) {
+        pushToast('Match list is already up to date — nothing to add or remove.', 'success');
+        setRegenerateOpen(false);
+        return;
+      }
+      pushToast(e.message, 'error');
+    }
+  };
+
+  const handleStartOver = async () => {
+    if (blockIfOffline()) return;
+    const ok = await confirm({
+      title: `Start ${activeCategory.name} over?`,
+      message: `This deletes all ${matches.length} ${matches.length === 1 ? 'match' : 'matches'} in this category and builds the match list again from the current brackets. Score sheets already printed for this category won't match the new list.`,
+      confirmLabel: 'Delete and rebuild',
+    });
+    if (!ok) return;
+    try {
+      await resetCategoryMatchlist(activeCategory.id);
+    } catch (e) {
+      pushToast(e.message, 'error');
+      return;
+    }
+    try {
+      if (isRoundRobinFormat(activeCategory.format)) await generateRoundRobinMatchList(activeCategory.id);
+      else if (isSingleElimFormat(activeCategory.format)) await generateSingleEliminationRound1(activeCategory.id);
+      pushToast('Match list rebuilt from the start', 'success');
+    } catch (e) {
+      pushToast(`The old match list was deleted, but building the new one failed: ${e.message} Use Preview & generate to try again.`, 'error');
+    }
+    setRegenerateOpen(false);
+    await reloadAfterRegenerate();
   };
 
   const handleGenerate = async () => {
@@ -710,7 +777,16 @@ export default function MatchListPage() {
           </div>
           <p className="text-sm text-ink-500">Auto-generate the match schedule for round robin and single elimination categories — and any playoff levels set up after pool play</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {formatSupported && matches.length > 0 && (can('matchlist') || can('brackets')) && (
+            <button
+              onClick={openRegenerate}
+              title="Update or rebuild this category's match list"
+              className="flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3.5 py-2 text-xs font-bold text-ink-600 transition hover:bg-ink-100 active:scale-[0.97]"
+            >
+              <RefreshCw size={14} /> Regenerate
+            </button>
+          )}
           {canPrintSheets && (
             <button
               onClick={() => setSheetsPreviewOpen(true)}
@@ -887,8 +963,12 @@ export default function MatchListPage() {
                     {getCustomFormat(activeCategory.format)
                       ? 'Every bracket plays the same fixed sequence; Team 1, Team 2… are the teams in the order they appear in each bracket. Codes are per bracket (A1, A2, B1, B2, ...).'
                       : isRoundRobinFormat(activeCategory.format)
-                      ? setsOn
-                        ? `Matches are coded per bracket (A1, A2, B1, ...) and played in sets: ${bracketSets(activeCategory, letters)
+                      ? perBracket && letters.length > 0
+                        ? `Matches are coded per bracket (A1, A2, B1, ...) and each bracket plays on its own court: ${letters
+                            .map((l) => `${l} on Court ${bracketCourts.get(l)}`)
+                            .join(', ')}.`
+                        : setsOn
+                        ? `Matches are coded per bracket (A1, A2, B1, ...) and played in sets: ${playSets
                             .map((x) => x.letters.join(', '))
                             .join(', then ')}.`
                         : 'Matches are coded per bracket (A1, B1, A2, ...) and alternate across brackets round by round.'
@@ -934,17 +1014,34 @@ export default function MatchListPage() {
                 const isOpen = roundOverrides[roundKey] ?? !allCompleted;
                 const levelLabel = matchLevelLabel(roundMatches[0] || { round_number: roundNumber });
                 const isPoolRound = !roundMatches[0]?.playoff_stage;
-                const roundLabel = setsOn && isPoolRound && setLetters ? `Set ${set + 1} (${lettersLabel(setLetters)}) · ${levelLabel}` : levelLabel;
+                const roundLabel =
+                  setsOn && isPoolRound && setLetters
+                    ? perBracket
+                      ? `Brackets ${lettersLabel(setLetters)} · ${levelLabel}`
+                      : `Set ${set + 1} (${lettersLabel(setLetters)}) · ${levelLabel}`
+                    : levelLabel;
                 const startsSet = setsOn && isPoolRound && setLetters && rounds[index - 1]?.set !== set;
                 return (
                   <div key={roundKey} className="flex flex-col gap-2">
                     {startsSet && (
                       <p className="mt-1 flex flex-wrap items-baseline gap-x-2 px-1 text-xs font-bold uppercase tracking-wide text-ink-500">
-                        Set {set + 1} · Brackets {setLetters.join(', ')}
-                        <span className="font-normal normal-case text-ink-400">
-                          {categoryCourtList.length < numCourts ? `on ${courtsLabel(categoryCourtList)}` : 'on all courts'}
-                          {set > 0 ? ', as courts free up' : ''}
-                        </span>
+                        {perBracket ? (
+                          <>
+                            Brackets {setLetters.join(', ')}
+                            <span className="font-normal normal-case text-ink-400">
+                              {setLetters.map((l) => `${l} on Court ${bracketCourts.get(l)}`).join(', ')}
+                              {set > 0 ? ', after the bracket before them on each court' : ''}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            Set {set + 1} · Brackets {setLetters.join(', ')}
+                            <span className="font-normal normal-case text-ink-400">
+                              {categoryCourtList.length < numCourts ? `on ${courtsLabel(categoryCourtList)}` : 'on all courts'}
+                              {set > 0 ? ', as courts free up' : ''}
+                            </span>
+                          </>
+                        )}
                       </p>
                     )}
                   <div className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-sm">
@@ -1118,6 +1215,7 @@ export default function MatchListPage() {
           categoryName={activeCategory?.name}
           availableCourts={availableCourts}
           suggestedCourts={categoryCourtList.length < numCourts ? categoryCourtList : null}
+          bracketCourt={bracketCourts.get(startingMatch.bracket_letter) ?? null}
           availableUmpires={availableUmpires}
           workload={umpireWorkload}
           onStart={handleConfirmStart}
@@ -1161,6 +1259,17 @@ export default function MatchListPage() {
           plan={activeCategory}
           onConfirm={handleConfirmCrossover}
           onClose={() => setConfirmingLevel(null)}
+        />
+      )}
+
+      {regenerateOpen && activeCategory && (
+        <RegenerateMatchlistModal
+          categoryName={activeCategory.name}
+          canUpdate={isRoundRobinFormat(activeCategory.format)}
+          hasPlayed={hasPlayedMatches}
+          onUpdate={handleUpdateMatchlist}
+          onStartOver={handleStartOver}
+          onClose={() => setRegenerateOpen(false)}
         />
       )}
 

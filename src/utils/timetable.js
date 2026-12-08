@@ -1,6 +1,6 @@
 import { compareMatchCode, liveElapsedSeconds } from './match.js';
 import { usableCourts } from './courts.js';
-import { bracketSetOf, categoryCourts, poolLetters, setsEnabled } from './bracketSets.js';
+import { bracketCourtMap, bracketSetOf, categoryCourts, courtPerBracket, poolLetters, setsEnabled } from './bracketSets.js';
 
 // Estimated tournament timetable — a pure projection of the matches that
 // already exist (no stored schedule, no I/O). Every poll re-runs it against
@@ -11,6 +11,8 @@ import { bracketSetOf, categoryCourts, poolLetters, setsEnabled } from './bracke
 // they're expected to end, then the remaining queue (category order → set
 // → round → bracket → match code) is assigned greedily to the earliest-free
 // court among the category's courts (all of them unless it picked some).
+// With one court per bracket, a pool's matches only ever use that pool's
+// court (playoff matches still use any of the category's courts).
 // A category playing its pools in sets (bracketSets.js) also never leaves a
 // court idle waiting for resting players while one of its later matches is
 // ready. Umpire capacity is not modelled.
@@ -204,9 +206,21 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
   for (const c of categories) {
     const catMatches = matchesByCategory.get(c.id) || [];
     const letters = poolLetters(catMatches);
+    const courtEvent = { ...event, num_courts: courtCount, entitlement_courts: null };
     const shared = {
       courtSlots: courtSlotsByCategory.get(c.id),
-      rolling: setsEnabled(c),
+      rolling: setsEnabled(c) || courtPerBracket(c),
+    };
+    // One court per bracket: each pool's matches on its own court. One
+    // array per court, shared by every pool on it (rollingPick compares
+    // courtSlots by identity to keep a court's queue together).
+    const slotsByCourt = new Map();
+    const bracketCourts = bracketCourtMap(c, courtEvent, letters);
+    const slotsFor = (letter) => {
+      const court = bracketCourts.get(letter);
+      if (court == null) return shared.courtSlots;
+      if (!slotsByCourt.has(court)) slotsByCourt.set(court, [court - 1]);
+      return slotsByCourt.get(court);
     };
     let maxRound = 0;
     for (const m of catMatches) {
@@ -220,7 +234,7 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
         categoryId: c.id,
         categoryName: c.name,
         categoryOrder: c.order_index ?? 0,
-        setIndex: bracketSetOf(c, m.bracket_letter, letters),
+        setIndex: bracketSetOf(c, m.bracket_letter, letters, courtEvent),
         roundNumber: m.round_number || 0,
         bracketLetter: m.bracket_letter,
         matchCode: m.match_code,
@@ -232,6 +246,7 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
         teamA: m.team_a || null,
         teamB: m.team_b || null,
         ...shared,
+        courtSlots: slotsFor(m.bracket_letter),
       });
     }
     // Knockout stages that haven't been generated yet are projected after
@@ -255,7 +270,7 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
             categoryId: c.id,
             categoryName: c.name,
             categoryOrder: c.order_index ?? 0,
-            setIndex: bracketSetOf(c, 'PO', letters),
+            setIndex: bracketSetOf(c, 'PO', letters, courtEvent),
             roundNumber: round,
             bracketLetter: 'PO',
             matchCode: `${levelIndex}-${String(n).padStart(2, '0')}`,

@@ -314,3 +314,25 @@ test("a category's own start time holds its first match", () => {
   // The baseline anchors to it too: no phantom delay.
   assert.equal(byId(t, 'm1').delayMinutes, 0);
 });
+
+test('one court per bracket: each bracket plays only on its court, the next bracket follows', () => {
+  n = 0;
+  const cat = [{ id: 'c1', name: 'Men A', order_index: 0, bracket_courts: {} }];
+  const ev = { ...event, num_courts: 2 };
+  // Brackets A, B, C on 2 courts: A→1, B→2, C→1 (after A).
+  const ms = [
+    match({ bracket_letter: 'A', match_code: 'A1' }),
+    match({ bracket_letter: 'B', match_code: 'B1' }),
+    match({ bracket_letter: 'C', match_code: 'C1' }),
+    match({ bracket_letter: 'A', match_code: 'A2', round_number: 2 }),
+    match({ bracket_letter: 'B', match_code: 'B2', round_number: 2 }),
+  ];
+  const t = buildTimetable({ event: ev, categories: cat, matches: ms, now: NOW });
+  const row = (code) => t.rows.find((r) => r.matchCode === code);
+  assert.equal(row('A1').court, 1);
+  assert.equal(row('A2').court, 1);
+  assert.equal(row('B1').court, 2);
+  assert.equal(row('B2').court, 2);
+  assert.equal(row('C1').court, 1);
+  assert.ok(row('C1').startMs >= row('A2').endMs, 'C starts on Court 1 only after A is done');
+});

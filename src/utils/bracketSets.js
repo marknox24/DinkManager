@@ -8,6 +8,12 @@
 // With brackets_at_once = 3 and pools A–H, the sets are A B C, then D E F,
 // then G H. A set's pools play round by round on the category's courts, and
 // the next set takes over as courts free up (see simulate in timetable.js).
+//
+// "One court per bracket" (categories.bracket_courts, set from the Match List
+// Generate popup) gives every pool its own court instead. With more pools
+// than courts a court plays one pool, then the next, so the sets become
+// "waves": the first pool on each court, then the second, and so on. It
+// replaces brackets_at_once while it's on.
 
 import { compareMatchCode } from './match.js';
 import { usableCourts } from './courts.js';
@@ -28,13 +34,75 @@ export function poolLetters(rows) {
   return [...letters].sort(compareLetters);
 }
 
-export function setsEnabled(category) {
-  return Number.isInteger(category?.brackets_at_once) && category.brackets_at_once > 0;
+export function courtPerBracket(category) {
+  const v = category?.bracket_courts;
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 }
 
-// [{ index, letters }] — one entry (every pool) when sets are off.
-export function bracketSets(category, letters) {
+export function setsEnabled(category) {
+  return !courtPerBracket(category) && Number.isInteger(category?.brackets_at_once) && category.brackets_at_once > 0;
+}
+
+// Letter → court for "one court per bracket". A pool keeps the court the
+// organizer picked for it while that court is still one of the category's;
+// every other pool goes to the court with the fewest pools so far (lowest
+// number on a tie), so with no picks it's A→1st court, B→2nd, …, wrapping
+// around. Empty when the setting is off.
+export function bracketCourtMap(category, event, letters) {
+  const map = new Map();
+  if (!courtPerBracket(category)) return map;
+  const courts = categoryCourts(category, event);
+  const load = new Map(courts.map((c) => [c, 0]));
+  const picks = category.bracket_courts;
+  for (const l of letters) {
+    const pick = picks[l];
+    if (Number.isInteger(pick) && load.has(pick)) {
+      map.set(l, pick);
+      load.set(pick, load.get(pick) + 1);
+    }
+  }
+  for (const l of letters) {
+    if (map.has(l)) continue;
+    const court = courts.reduce((best, c) => (load.get(c) < load.get(best) ? c : best), courts[0]);
+    map.set(l, court);
+    load.set(court, load.get(court) + 1);
+  }
+  return map;
+}
+
+// The court a pool plays on, or null (setting off, or not a pool).
+export function bracketCourtOf(category, event, letter, letters) {
+  return bracketCourtMap(category, event, letters).get(letter) ?? null;
+}
+
+// With one court per bracket: each pool's position among the pools sharing
+// its court (A and D on Court 1 → 0 and 1).
+function courtWaves(category, event, letters) {
+  const map = bracketCourtMap(category, event, letters);
+  const seen = new Map();
+  const wave = new Map();
+  for (const l of letters) {
+    const court = map.get(l);
+    wave.set(l, seen.get(court) || 0);
+    seen.set(court, (seen.get(court) || 0) + 1);
+  }
+  return wave;
+}
+
+// [{ index, letters }] — one entry (every pool) when sets are off. `event`
+// is needed for one court per bracket (which courts the category has).
+export function bracketSets(category, letters, event) {
   if (!letters.length) return [];
+  if (courtPerBracket(category)) {
+    const wave = courtWaves(category, event, letters);
+    const sets = [];
+    for (const l of letters) {
+      const i = wave.get(l);
+      if (!sets[i]) sets[i] = { index: i, letters: [] };
+      sets[i].letters.push(l);
+    }
+    return sets;
+  }
   if (!setsEnabled(category)) return [{ index: 0, letters: [...letters] }];
   const size = category.brackets_at_once;
   const sets = [];
@@ -44,8 +112,12 @@ export function bracketSets(category, letters) {
 
 // Which set a bracket plays in. Playoff matches (and anything not a pool)
 // come after every set.
-export function bracketSetOf(category, letter, letters) {
+export function bracketSetOf(category, letter, letters, event) {
   const index = letters.indexOf(letter);
+  if (courtPerBracket(category)) {
+    const wave = courtWaves(category, event, letters);
+    return index === -1 ? Math.max(0, ...wave.values()) + 1 : wave.get(letter);
+  }
   if (index === -1) return setsEnabled(category) ? Math.ceil(letters.length / category.brackets_at_once) : 1;
   return setsEnabled(category) ? Math.floor(index / category.brackets_at_once) : 0;
 }
@@ -66,8 +138,10 @@ export function hasOwnCourts(category, event) {
 // Set → round → bracket → match code, for one category's matches
 // ({ bracket_letter, round_number, match_code }). With sets off this is the
 // long-standing order (round → bracket → code).
-export function compareForPlay(category, letters) {
-  const setOf = (m) => bracketSetOf(category, m.bracket_letter, letters);
+export function compareForPlay(category, letters, event) {
+  const waves = courtPerBracket(category) ? bracketSets(category, letters, event) : null;
+  const setIndex = waves ? new Map(waves.flatMap((s) => s.letters.map((l) => [l, s.index]))) : null;
+  const setOf = (m) => (setIndex ? setIndex.get(m.bracket_letter) ?? waves.length : bracketSetOf(category, m.bracket_letter, letters));
   return (a, b) =>
     setOf(a) - setOf(b) ||
     (a.round_number || 0) - (b.round_number || 0) ||
@@ -101,7 +175,10 @@ export function formatClock(time) {
 // · from 8:00 AM". Null when nothing is set beyond the defaults.
 export function playOrderSummary(category, event, letters) {
   const parts = [];
-  if (setsEnabled(category) && letters.length > category.brackets_at_once) {
+  if (courtPerBracket(category)) {
+    const map = bracketCourtMap(category, event, letters);
+    parts.push(letters.length ? `One court per bracket: ${letters.map((l) => `${l}→${map.get(l)}`).join(', ')}` : 'One court per bracket');
+  } else if (setsEnabled(category) && letters.length > category.brackets_at_once) {
     parts.push(
       bracketSets(category, letters)
         .map((s) => `Set ${s.index + 1}: ${s.letters.join(', ')}`)

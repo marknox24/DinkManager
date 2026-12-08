@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bracketSetOf, bracketSets, categoryCourts, compareForPlay, playOrderSummary, poolLetters } from './bracketSets.js';
+import { bracketCourtMap, bracketCourtOf, bracketSetOf, bracketSets, categoryCourts, compareForPlay, playOrderSummary, poolLetters, setsEnabled } from './bracketSets.js';
 
 const EIGHT = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const sets = (size, letters) => bracketSets({ brackets_at_once: size }, letters).map((s) => s.letters.join(''));
@@ -47,4 +47,39 @@ test('the summary names the sets, courts and start time', () => {
   );
   assert.equal(playOrderSummary({}, event, EIGHT), null);
   assert.equal(playOrderSummary({ court_numbers: [2, 4] }, event, EIGHT), 'Courts 2, 4');
+});
+
+test('one court per bracket: auto-assign in turn, manual picks kept, stale picks fall back', () => {
+  const event = { num_courts: 3 };
+  const five = ['A', 'B', 'C', 'D', 'E'];
+  const courts = (cat, ev = event) => Object.fromEntries(bracketCourtMap(cat, ev, five));
+  assert.deepEqual(courts({ bracket_courts: {} }), { A: 1, B: 2, C: 3, D: 1, E: 2 });
+  // A manual pick wins; the rest fill the least-used courts.
+  assert.deepEqual(courts({ bracket_courts: { A: 3 } }), { A: 3, B: 1, C: 2, D: 1, E: 2 });
+  // A pick for a court the category no longer has is ignored.
+  assert.deepEqual(courts({ bracket_courts: { A: 9 } }), { A: 1, B: 2, C: 3, D: 1, E: 2 });
+  // Only the category's own courts are used.
+  assert.deepEqual(courts({ bracket_courts: {}, court_numbers: [2, 3] }), { A: 2, B: 3, C: 2, D: 3, E: 2 });
+  assert.equal(bracketCourtOf({ bracket_courts: {} }, event, 'D', five), 1);
+  assert.equal(bracketCourtOf({}, event, 'D', five), null);
+});
+
+test('one court per bracket: a court finishes one bracket, then plays the next', () => {
+  const event = { num_courts: 3 };
+  const five = ['A', 'B', 'C', 'D', 'E'];
+  const cat = { bracket_courts: {}, brackets_at_once: 1 };
+  assert.deepEqual(
+    bracketSets(cat, five, event).map((s) => s.letters.join('')),
+    ['ABC', 'DE']
+  );
+  assert.equal(bracketSetOf(cat, 'D', five, event), 1);
+  assert.equal(bracketSetOf(cat, 'PO', five, event), 2);
+  assert.equal(setsEnabled(cat), false);
+  const m = (letter, round, code) => ({ bracket_letter: letter, round_number: round, match_code: code });
+  const rows = [m('D', 1, 'D1'), m('A', 2, 'A3'), m('A', 1, 'A1'), m('E', 1, 'E1')];
+  assert.deepEqual(
+    [...rows].sort(compareForPlay(cat, five, event)).map((r) => r.match_code),
+    ['A1', 'A3', 'D1', 'E1']
+  );
+  assert.equal(playOrderSummary(cat, event, five), 'One court per bracket: A→1, B→2, C→3, D→1, E→2');
 });
