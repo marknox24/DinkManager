@@ -486,12 +486,13 @@ export default function MatchListPage() {
     await reloadAfterRegenerate();
   };
 
-  const handleGenerate = async () => {
+  // `options.sequences`: the custom match order picked in the popup (round robin).
+  const handleGenerate = async (options = {}) => {
     if (blockIfLocked() || blockIfOffline()) return;
     setGenerating(true);
     try {
       if (isRoundRobinFormat(activeCategory.format)) {
-        await generateRoundRobinMatchList(activeCategory.id);
+        await generateRoundRobinMatchList(activeCategory.id, { sequences: options.sequences });
         pushToast('Match list generated', 'success');
       } else if (isSingleElimFormat(activeCategory.format)) {
         const { byes } = await generateSingleEliminationRound1(activeCategory.id);

@@ -13,6 +13,7 @@ import {
   planTemplateMatches,
 } from '../utils/scheduling';
 import { getCustomFormat } from './customFormats';
+import { sequenceFor } from '../utils/matchSequence';
 import { compareMatchCode } from '../utils/match';
 import { getDeviceId } from '../lib/deviceId';
 import { computeReadySingleEliminationMatches } from '../utils/bracketTree';
@@ -68,6 +69,24 @@ export async function listBracketsForCategory(categoryId) {
   const { data, error } = await supabase.from('brackets').select('*').eq('category_id', categoryId).order('order_index');
   if (error) throw error;
   return data;
+}
+
+// For the Overview setup guide: which categories have brackets drawn and
+// which have a match list. Two small queries (ids only), so it's cheap.
+export async function getSetupProgress(categoryIds) {
+  if (!categoryIds.length) return { withBrackets: new Set(), withMatches: new Set() };
+  const { data: brackets, error } = await supabase.from('brackets').select('id, category_id').in('category_id', categoryIds);
+  if (error) throw error;
+  const withBrackets = new Set((brackets || []).map((b) => b.category_id));
+  const withMatches = new Set();
+  if (brackets?.length) {
+    const catOf = new Map(brackets.map((b) => [b.id, b.category_id]));
+    // One row per bracket is enough to know a match list exists.
+    const { data: rows, error: mErr } = await supabase.from('matches').select('bracket_id').in('bracket_id', [...catOf.keys()]).limit(2000);
+    if (mErr) throw mErr;
+    (rows || []).forEach((m) => withMatches.add(catOf.get(m.bracket_id)));
+  }
+  return { withBrackets, withMatches };
 }
 
 export async function deleteBracketsForCategory(categoryId) {
@@ -666,8 +685,12 @@ export async function getPreviewLiveSnapshot(eventId, categoryId) {
 // Preview shows (planRoundRobin / planSingleEliminationRound1 in
 // utils/scheduling.js). So Preview and Generate can never disagree: both go
 // through this one function.
-export async function planMatchListForCategory(categoryId) {
-  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team').eq('id', categoryId).single();
+//
+// `sequences` (optional) overrides the category's saved custom match order
+// (categories.match_sequences, by team count) — the Generate popup passes
+// what the organizer just picked so the preview shows it before saving.
+export async function planMatchListForCategory(categoryId, { sequences } = {}) {
+  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team, match_sequences').eq('id', categoryId).single();
   if (catErr) throw catErr;
   const format = category.format || '';
   const isDouble = /double round robin/i.test(format);
@@ -724,13 +747,21 @@ export async function planMatchListForCategory(categoryId) {
       teamsByBracket[b.id] = teams.filter((t) => t.bracket_id === b.id).map((t) => t.id);
       gamesByBracket[b.id] = isDouble ? null : effectiveGames(teamsByBracket[b.id].length, b.games_per_team ?? category.games_per_team);
     });
+    // Custom match order for pools whose size has one (full round robin only).
+    const useSequences = sequences ?? category.match_sequences;
+    const sequencesByBracket = {};
+    brackets.forEach((b) => {
+      sequencesByBracket[b.id] = gamesByBracket[b.id] == null ? sequenceFor(useSequences, teamsByBracket[b.id].length) : null;
+    });
     return {
       kind: 'round_robin',
       isDouble,
       brackets,
       teams: allTeams,
       gamesByBracket,
-      rows: planRoundRobin(brackets, teamsByBracket, isDouble, gamesByBracket),
+      teamsByBracket,
+      sequencesByBracket,
+      rows: planRoundRobin(brackets, teamsByBracket, isDouble, gamesByBracket, sequencesByBracket),
       byes: [],
     };
   }
@@ -741,12 +772,23 @@ export async function planMatchListForCategory(categoryId) {
 // Full round-robin schedule for every pool bracket in the category — see
 // planRoundRobin for the round/interleave/coding rules ("Double Round Robin"
 // runs the cycle twice with home/away reversed the second time).
-export async function generateRoundRobinMatchList(categoryId) {
+//
+// `sequences` (optional): the custom match order picked in the Generate
+// popup, by team count. It's saved on the category first, so the match list
+// and any later "Start over" use the same order.
+export async function generateRoundRobinMatchList(categoryId, { sequences } = {}) {
+  if (sequences !== undefined) await saveCategoryMatchSequences(categoryId, sequences);
   const { rows } = await planMatchListForCategory(categoryId);
   if (rows.length === 0) throw new Error('Not enough teams to generate matches.');
   const { data, error } = await supabase.from('matches').insert(rows).select();
   if (error) throw error;
   return data;
+}
+
+export async function saveCategoryMatchSequences(categoryId, sequences) {
+  const clean = sequences && Object.keys(sequences).length ? sequences : null;
+  const { error } = await supabase.from('categories').update({ match_sequences: clean }).eq('id', categoryId);
+  if (error) throw error;
 }
 
 // Brings one category's round-robin matchlist in line with its current

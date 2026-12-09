@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeftRight, ArrowRightLeft, CheckCircle2, ChevronDown, Crown, Download, GitBranch, History, ListChecks, Radio, RefreshCw, Scale, Settings2, Shuffle, Timer, Undo2, UserMinus, UserPlus, X } from 'lucide-react';
 import { listCategories, listRegistrations } from '../../../data/eventsApi';
 import {
@@ -85,8 +85,22 @@ import BracketView from '../../../components/brackets/BracketView';
 // match the player/pair is in, Completed the completed ones, Remaining the
 // rest. Before a matchlist exists, only the round-robin expectation is
 // known, shown as "expected" with no completed/remaining.
-function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, teamCounts, isDouble, games, template, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
-  const rankedTeams = useMemo(() => rankWithWithdrawn(teams || []), [teams]);
+function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, tieBreakers, teamCounts, isDouble, games, template, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
+  const rankedTeams = useMemo(() => rankWithWithdrawn(teams || [], { matches, order: tieBreakers }), [teams, matches, tieBreakers]);
+  // Teams still level after every tie-breaker (once they've played) — the
+  // organizer settles these by hand before playoffs.
+  const unresolved = useMemo(() => {
+    const ids = new Set();
+    const played = (t) => (t.wins ?? 0) + (t.losses ?? 0) > 0;
+    rankedTeams.forEach((t, i) => {
+      const next = rankedTeams[i + 1];
+      if (t.tiedWithNext && next && played(t) && played(next)) {
+        ids.add(t.id);
+        ids.add(next.id);
+      }
+    });
+    return ids;
+  }, [rankedTeams]);
   const loaded = !!teams;
   const [dragOver, setDragOver] = useState(false);
   const isDropTarget = dragging && dragging.fromBracketId !== bracket.id;
@@ -209,6 +223,14 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
                         </td>
                         <td className="px-3 py-2.5 font-semibold text-ink-800">
                           {teamLabel(t)}
+                          {unresolved.has(t.id) && (
+                            <span
+                              className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800"
+                              title="Level after every tie-breaker — settle it (e.g. coin toss) before playoffs"
+                            >
+                              Tied
+                            </span>
+                          )}
                           {t.transferred_in_at && <TransferBadge className="ml-1.5" title={t.transferred_from ? `Transferred from ${t.transferred_from}` : undefined} />}
                           {t.transferred_out_at ? (
                             <TransferBadge variant="out" className="ml-1.5" title={t.transferred_to ? `Moved to ${t.transferred_to}` : undefined} />
@@ -1231,14 +1253,30 @@ export default function BracketsPage() {
             <div className="rounded-2xl border border-dashed border-ink-200 bg-white p-8 text-center">
               <Shuffle size={22} className="mx-auto mb-2 text-ink-300" />
               <p className="text-sm font-semibold text-ink-700">No brackets drawn yet for {activeCategory?.name}</p>
-              <p className="mt-1 text-xs text-ink-400">{registrations.length} approved {registrations.length === 1 ? 'team' : 'teams'} ready.</p>
-              {canRedraw && (
+              {registrations.length === 0 ? (
+                <>
+                  <p className="mx-auto mt-1 max-w-sm text-xs text-ink-500">
+                    Brackets are drawn from approved players. Nobody is approved in this category yet — approve sign-ups first, then come back here.
+                  </p>
+                  <Link
+                    to={`/events/${eventId}/manage`}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.97]"
+                  >
+                    Go to Registrations
+                  </Link>
+                </>
+              ) : (
+                <p className="mx-auto mt-1 max-w-sm text-xs text-ink-500">
+                  {registrations.length} approved {registrations.length === 1 ? 'team is' : 'teams are'} ready. The draw splits them into brackets at random — you can still move players afterwards.
+                </p>
+              )}
+              {canRedraw && registrations.length > 0 && (
                 <button
                   onClick={() => setRandomizerOpen(true)}
                   disabled={registrations.length === 0}
                   className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-50"
                 >
-                  <Shuffle size={14} /> Run the randomizer
+                  <Shuffle size={14} /> Draw brackets
                 </button>
               )}
             </div>
@@ -1478,6 +1516,7 @@ export default function BracketsPage() {
                     onToggle={() => toggleBracket(b.id)}
                     teams={bracketData[b.id]?.teams}
                     matches={bracketData[b.id]?.matches || []}
+                    tieBreakers={activeCategory?.tie_breakers}
                     teamCounts={teamCounts}
                     isDouble={isDoubleRR}
                     games={bracketGames(b)}

@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ChevronDown, ListChecks, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronDown, ListChecks, ListOrdered, Sparkles } from 'lucide-react';
 import Modal from '../ui/Modal';
 import CategoryPlayOrderFields from './CategoryPlayOrderFields';
 import { bracketCourtMap, bracketSetOf, bracketSets, playOrderSummary, poolLetters } from '../../utils/bracketSets';
 import { listMatchesForCategory, planMatchListForCategory } from '../../data/bracketsApi';
 import { MATCH_STATUS, expectedRoundRobin, matchCounts, progressLabel } from '../../utils/scheduling';
 import { resultTag, teamLabel } from '../../utils/match';
+import { SAMPLE_SEQUENCES, sequenceFor } from '../../utils/matchSequence';
+import { loadMySequences, saveMySequence } from '../../data/matchSequencesApi';
+import { useToast } from '../../context/ToastContext';
+import SequenceEditorModal from './SequenceEditorModal';
 
 // One view of a category's matchlist, in two modes picked automatically:
 //   - Plan (no matches generated yet): exactly what "Generate" will create —
@@ -30,10 +34,33 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [playOrderOpen, setPlayOrderOpen] = useState(Boolean(onGenerate));
+  const { pushToast } = useToast();
+  // Custom match order by team count, as it will be saved on Generate. Null
+  // until the organizer's library has loaded (then: the category's saved
+  // order, else their library order, else automatic).
+  const [sequences, setSequences] = useState(null);
+  const [library, setLibrary] = useState({});
+  const [editingSize, setEditingSize] = useState(null);
+  const canPickOrder = Boolean(onGenerate);
+
+  useEffect(() => {
+    if (!canPickOrder) return undefined;
+    let cancelled = false;
+    loadMySequences()
+      .catch(() => ({}))
+      .then((lib) => {
+        if (cancelled) return;
+        setLibrary(lib || {});
+        setSequences({ ...(lib || {}), ...(category.match_sequences || {}) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canPickOrder, category.match_sequences]);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([planMatchListForCategory(category.id), listMatchesForCategory(category.id)])
+    Promise.all([planMatchListForCategory(category.id, sequences ? { sequences } : {}), listMatchesForCategory(category.id)])
       .then(([plan, matches]) => {
         if (cancelled) return;
         const poolIds = new Set(plan.brackets.map((b) => b.id));
@@ -44,7 +71,7 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
     return () => {
       cancelled = true;
     };
-  }, [category.id]);
+  }, [category.id, sequences]);
 
   const isProgress = Boolean(data?.matches);
   const plan = data?.plan;
@@ -91,6 +118,46 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
     const completed = sections.reduce((s, x) => s + x.completed, 0);
     return { sections, teamById, byTeam, total, completed, teamCount: p.teams.length };
   }, [data]);
+
+  // Pool sizes that play a full round robin (a custom games-per-team target
+  // keeps its own schedule), with their bracket letters.
+  const orderSizes = useMemo(() => {
+    if (!plan || plan.kind !== 'round_robin' || !plan.teamsByBracket) return [];
+    const bySize = new Map();
+    plan.brackets.forEach((b) => {
+      const n = plan.teamsByBracket[b.id]?.length || 0;
+      if (n < 3 || plan.gamesByBracket?.[b.id] != null) return;
+      if (!bySize.has(n)) bySize.set(n, []);
+      bySize.get(n).push(b.letter);
+    });
+    return [...bySize.entries()].sort((a, b) => a[0] - b[0]).map(([n, letters]) => ({ n, letters }));
+  }, [plan]);
+  const orderLabel = (n) => {
+    const seq = sequenceFor(sequences, n);
+    if (!seq) return 'Automatic';
+    const same = (x) => x && JSON.stringify(x) === JSON.stringify(seq);
+    if (same(library[String(n)])) return 'My saved order';
+    if (same(SAMPLE_SEQUENCES[n])) return 'Sample order';
+    return 'Custom order';
+  };
+  const saveOrder = async (n, pairs, { toLibrary }) => {
+    setSequences((s) => ({ ...(s || {}), [String(n)]: pairs }));
+    setEditingSize(null);
+    if (toLibrary) {
+      try {
+        setLibrary(await saveMySequence(n, pairs));
+        pushToast(`Saved as your ${n}-team order`, 'success');
+      } catch (e) {
+        pushToast(e.message, 'error');
+      }
+    }
+  };
+  const resetOrder = (n) =>
+    setSequences((s) => {
+      const next = { ...(s || {}) };
+      delete next[String(n)];
+      return next;
+    });
 
   const letters = useMemo(() => poolLetters(plan?.brackets || []), [plan]);
   const showSets = bracketSets(category, letters, event).length > 1;
@@ -163,6 +230,54 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
                 </div>
               )}
             </section>
+          )}
+
+          {canPickOrder && !isProgress && orderSizes.length > 0 && (
+            <section className="rounded-2xl border border-ink-100">
+              <div className="flex items-center gap-2 border-b border-ink-100 px-4 py-3">
+                <ListOrdered size={15} className="text-ink-400" />
+                <span className="font-display text-sm font-bold text-ink-900">Match order</span>
+                <span className="text-xs text-ink-500">· every team meets every other team once, in the order you set</span>
+              </div>
+              <ul className="divide-y divide-ink-50">
+                {orderSizes.map(({ n, letters: ls }) => {
+                  const label = orderLabel(n);
+                  return (
+                    <li key={n} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-ink-800">
+                          {n}-team {ls.length === 1 ? 'bracket' : 'brackets'} <span className="font-normal text-ink-500">({ls.join(', ')})</span>
+                        </span>
+                        <span className={`block text-xs font-semibold ${label === 'Automatic' ? 'text-ink-400' : 'text-brand-700'}`}>{label}</span>
+                      </span>
+                      {label !== 'Automatic' && (
+                        <button type="button" onClick={() => resetOrder(n)} className="rounded-full px-3 py-1.5 text-xs font-bold text-ink-500 hover:bg-ink-100">
+                          Use automatic
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingSize(n)}
+                        disabled={!sequences}
+                        className="rounded-full border border-ink-200 px-3 py-1.5 text-xs font-bold text-ink-700 transition hover:border-brand-300 hover:text-brand-700 active:scale-[0.97] disabled:opacity-50"
+                      >
+                        Customize order
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {editingSize && (
+            <SequenceEditorModal
+              n={editingSize}
+              initial={sequenceFor(sequences, editingSize)}
+              library={sequenceFor(library, editingSize)}
+              onSave={(pairs, opts) => saveOrder(editingSize, pairs, opts)}
+              onClose={() => setEditingSize(null)}
+            />
           )}
 
           {view.sections.map(({ bracket, teams, rounds, games, total, completed, target, generatedMin, generatedMax, seByes, skipped }) => (
@@ -296,8 +411,8 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
             </button>
             {onGenerate && !isProgress && (
               <button
-                onClick={onGenerate}
-                disabled={generating || plan.rows.length === 0}
+                onClick={() => onGenerate(plan.kind === 'round_robin' && sequences ? { sequences } : {})}
+                disabled={generating || plan.rows.length === 0 || (canPickOrder && isRR && !sequences)}
                 className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.97] disabled:opacity-50"
               >
                 <Sparkles size={14} /> {generating ? 'Generating…' : isRR ? 'Generate Match List' : 'Generate Round 1'}

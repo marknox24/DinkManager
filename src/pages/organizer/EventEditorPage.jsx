@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Award,
   Calendar,
@@ -125,7 +125,9 @@ export default function EventEditorPage() {
   const [umpires, setUmpires] = useState([]);
   const [umpireName, setUmpireName] = useState('');
   const [saveStatus, setSaveStatus] = useState('saved');
-  const [step, setStep] = useState(0);
+  // ?step=categories (from the Overview setup guide) opens that step.
+  const [searchParams] = useSearchParams();
+  const [step, setStep] = useState(() => Math.max(0, STEPS.findIndex((st) => st.id === searchParams.get('step'))));
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingQr, setUploadingQr] = useState(false);
   // Read once at mount rather than calling Date.now() directly in the render
@@ -314,6 +316,7 @@ export default function EventEditorPage() {
         playoff_points_metric: cat.playoff_points_metric,
         ...('playoff_preset' in cat ? { playoff_preset: cat.playoff_preset || null } : {}),
         ...('playoff_semifinal_pairs' in cat ? { playoff_semifinal_pairs: cat.playoff_semifinal_pairs || null } : {}),
+        ...('tie_breakers' in cat ? { tie_breakers: cat.tie_breakers || null } : {}),
       });
       setCategories((prev) => prev.map((c) => (c.id === cat.id ? cat : c)));
     } catch (e) {
@@ -492,51 +495,61 @@ export default function EventEditorPage() {
             >
               Manage players
             </button>
-            <button
-              data-tour="publish-button"
-              onClick={togglePublish}
-              className={`rounded-full px-5 py-2.5 text-sm font-bold text-white shadow-sm transition ${
-                event.is_published ? 'bg-ink-600 hover:bg-ink-700' : 'bg-brand-600 hover:bg-brand-700'
-              }`}
-            >
-              {event.is_published ? 'Unpublish' : 'Publish event'}
-            </button>
+            {event.is_published ? (
+              <span data-tour="publish-button" className="flex items-center gap-1 rounded-full bg-emerald-50 py-1 pl-3 pr-1 text-sm font-bold text-emerald-700">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Published
+                <button onClick={togglePublish} className="ml-1 rounded-full px-2.5 py-1.5 text-xs font-bold text-ink-500 transition hover:bg-white hover:text-ink-800">
+                  Unpublish
+                </button>
+              </span>
+            ) : (
+              <button
+                data-tour="publish-button"
+                onClick={togglePublish}
+                className="rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.97]"
+              >
+                Publish event
+              </button>
+            )}
           </div>
         </div>
 
-        <div data-tour="steps-nav" className="mb-6 flex items-center gap-1 overflow-x-auto pb-1 sm:gap-1.5">
+        {/* Six equal columns, number + label, so every step is always in view
+            (the old pill row scrolled "Registration" off the edge). An amber
+            dot marks a step that still needs something before publishing. */}
+        <nav data-tour="steps-nav" aria-label="Setup steps" className="mb-2 grid sm:mb-6 grid-cols-6 gap-1 rounded-2xl border border-ink-100 bg-white p-1.5 shadow-sm">
           {STEPS.map((s, i) => {
-            const Icon = s.icon;
             const active = i === step;
             const done = i < step;
             const missingRequired = STEP_REQUIREMENTS[s.id]?.(categories, umpires);
             return (
-              <div key={s.id} className="flex items-center">
-                <button
-                  data-tour={s.id === 'categories' ? 'step-categories' : s.id === 'logistics' ? 'step-logistics' : undefined}
-                  onClick={() => setStep(i)}
-                  className={`relative flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold transition sm:px-3 ${
-                    active ? 'bg-ink-900 text-white shadow-sm' : done ? 'bg-brand-50 text-brand-700 hover:bg-brand-100' : 'text-ink-400 hover:bg-ink-100'
+              <button
+                key={s.id}
+                data-tour={s.id === 'categories' ? 'step-categories' : s.id === 'logistics' ? 'step-logistics' : undefined}
+                onClick={() => setStep(i)}
+                aria-current={active ? 'step' : undefined}
+                className={`relative flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-2 text-[11px] font-bold transition-colors sm:text-xs ${
+                  active ? 'bg-ink-900 text-white' : done ? 'text-brand-700 hover:bg-brand-50' : 'text-ink-500 hover:bg-ink-50'
+                }`}
+              >
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] ${
+                    active ? 'bg-white text-ink-900' : done ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-500'
                   }`}
                 >
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] ${
-                      active ? 'bg-white/20' : done ? 'bg-brand-600 text-white' : 'bg-ink-200 text-ink-500'
-                    }`}
-                  >
-                    {done ? <Check size={11} /> : i + 1}
-                  </span>
-                  <Icon size={13} className="hidden sm:block" />
-                  <span className="hidden md:inline">{s.label}</span>
-                  {missingRequired && (
-                    <span title="Required before publishing" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
-                  )}
-                </button>
-                {i < STEPS.length - 1 && <span className="mx-0.5 h-px w-3 shrink-0 bg-ink-200 sm:w-5" />}
-              </div>
+                  {done ? <Check size={12} strokeWidth={3} /> : i + 1}
+                </span>
+                <span className="hidden w-full truncate text-center sm:block">{s.label}</span>
+                {missingRequired && (
+                  <span title="Needed before publishing" className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
+                )}
+              </button>
             );
           })}
-        </div>
+        </nav>
+        <p className="mb-5 px-1 text-sm font-bold text-ink-700 sm:hidden">
+          Step {step + 1} of {STEPS.length} · {STEPS[step].label}
+        </p>
 
         <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm sm:p-6">
           {step === 0 && (
@@ -819,7 +832,35 @@ export default function EventEditorPage() {
 
           {step === 3 && (
             <>
-              <StepHeader title="Categories, fees & prizes" subtitle="Players choose one of these when they register" />
+              <StepHeader title="Categories" subtitle="The divisions players sign up for. Add one per division, e.g. Men's Doubles 3.5 or Women's Singles Open." />
+              {categories.length > 0 && (
+                <ol className="mb-4 grid grid-cols-1 gap-2 rounded-2xl bg-brand-50/60 p-3 text-xs text-ink-700 sm:grid-cols-3">
+                  <li className="flex gap-2">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-extrabold text-white">1</span>
+                    <span>Tap <b>Edit</b> on a category to open it.</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-extrabold text-white">2</span>
+                    <span>Check its name, format, slots and fee.</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-extrabold text-white">3</span>
+                    <span>For round robin, set up the <b>knockout stage</b>.</span>
+                  </li>
+                </ol>
+              )}
+              {(() => {
+                const noKnockout = categories.filter((c) => /round robin/i.test(c.format || '') && !c.playoff_enabled);
+                return noKnockout.length > 0 ? (
+                  <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
+                    <Award size={14} className="mt-px shrink-0" />
+                    <span>
+                      {noKnockout.length === 1 ? `"${noKnockout[0].name}" has` : `${noKnockout.length} categories have`} no knockout stage yet — their pool standings will be the final result. Open{' '}
+                      {noKnockout.length === 1 ? 'it' : 'each one'} and tap <b>Set up knockout stage</b> if you want quarterfinals, semifinals and a final.
+                    </span>
+                  </div>
+                ) : null;
+              })()}
               <div className="flex flex-col gap-3">
                 {categories.map((cat) => (
                   <CategoryEditor
@@ -846,9 +887,9 @@ export default function EventEditorPage() {
                           instead of silently doing nothing. */}
                       <button
                         onClick={addCategory}
-                        className="flex w-fit items-center gap-1.5 rounded-full bg-brand-50 px-4 py-2 text-xs font-bold text-brand-700 transition hover:bg-brand-100"
+                        className="flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-brand-200 px-4 py-3.5 text-sm font-bold text-brand-700 transition hover:border-brand-300 hover:bg-brand-50 active:scale-[0.99]"
                       >
-                        <Plus size={13} /> Add category
+                        <Plus size={15} /> {categories.length === 0 ? 'Add your first category' : 'Add another category'}
                       </button>
                       {atLimit && (
                         <p className="text-xs text-ink-400">
@@ -1009,14 +1050,20 @@ export default function EventEditorPage() {
                 onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
                 className="flex items-center gap-1 rounded-full bg-ink-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-ink-800"
               >
-                Next <ChevronRight size={14} />
+                Next: {STEPS[step + 1].label} <ChevronRight size={14} />
               </button>
             ) : (
               <button
-                onClick={togglePublish}
-                className="flex items-center gap-1 rounded-full bg-brand-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-700"
+                onClick={event.is_published ? () => navigate(`/events/${eventId}/overview`) : togglePublish}
+                className="flex items-center gap-1 rounded-full bg-brand-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-700 active:scale-[0.97]"
               >
-                {event.is_published ? 'Unpublish' : 'Publish event'}
+                {event.is_published ? (
+                  <>
+                    Done — back to Overview <ChevronRight size={14} />
+                  </>
+                ) : (
+                  'Publish event'
+                )}
               </button>
             )}
           </div>

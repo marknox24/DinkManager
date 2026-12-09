@@ -67,9 +67,11 @@ function TimelineRow({ num, isLast, locked, children }) {
   );
 }
 
-export default function PlayoffStagesEditor({ category, onSave, onClose }) {
+// startEnabled: opened from "Set up knockout stage" — show the levels straight
+// away instead of making the organizer find and flip the switch first.
+export default function PlayoffStagesEditor({ category, onSave, onClose, startEnabled = false }) {
   const initial = useMemo(() => readPlan(category), [category]);
-  const [enabled, setEnabled] = useState(initial.playoff_enabled);
+  const [enabled, setEnabled] = useState(initial.playoff_enabled || startEnabled);
   const [poolCount, setPoolCount] = useState(initial.playoff_pool_count || 4);
   const [advance, setAdvance] = useState(initial.playoff_advance_per_pool || 2);
   const [pairs, setPairs] = useState(initial.playoff_pool_pairs.length > 0 ? initial.playoff_pool_pairs : defaultPairs(initial.playoff_pool_count || 4));
@@ -188,11 +190,11 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
   };
 
   return (
-    <Modal open onClose={onClose} title="Playoff levels" icon={Trophy} maxWidth="max-w-4xl">
+    <Modal open onClose={onClose} title="Knockout stage" icon={Trophy} maxWidth="max-w-4xl">
       <div className="mb-5 flex items-center justify-between gap-4 rounded-xl border border-ink-100 bg-ink-50/50 p-4">
         <div>
           <div className="text-sm font-bold text-ink-900">Knockout stage after pool play</div>
-          <div className="text-xs text-ink-500">Off by default — pool play (round robin) alone decides the standings.</div>
+          <div className="text-xs text-ink-500">On: the top teams of each pool play quarterfinals / semifinals / final. Off: the pool standings are the final result.</div>
         </div>
         <Switch checked={enabled} onChange={setEnabled} />
       </div>
@@ -466,7 +468,7 @@ export default function PlayoffStagesEditor({ category, onSave, onClose }) {
           disabled={!canSave}
           className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-50"
         >
-          Save levels
+          Save knockout stage
         </button>
       </div>
     </Modal>

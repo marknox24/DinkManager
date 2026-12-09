@@ -9,22 +9,30 @@ import { permissionForNavId } from '../../data/permissions';
 import Logo from '../ui/Logo';
 import AppVersionBadge from './AppVersionBadge';
 
+// Grouped by when an organizer needs them — setting up, on the day, the
+// rest — so a first-timer sees the path instead of one long flat list.
 const NAV_ITEMS = [
-  { id: 'overview', label: 'Overview', icon: LayoutGrid },
-  { id: 'manage', label: 'Registrations', icon: UserCog },
-  { id: 'checkin', label: 'Check-in', icon: QrCode },
-  { id: 'brackets', label: 'Brackets', icon: Shuffle },
-  { id: 'matchlist', label: 'Match List', icon: ListOrdered },
-  // Event-day category transfers and the extra score sheets they need.
-  { id: 'transfers', label: 'Transfers', icon: ArrowLeftRight, permission: 'brackets' },
+  { id: 'overview', label: 'Overview', icon: LayoutGrid, group: 'setup' },
+  { id: 'manage', label: 'Registrations', icon: UserCog, group: 'setup' },
+  { id: 'brackets', label: 'Brackets', icon: Shuffle, group: 'setup' },
+  { id: 'matchlist', label: 'Match List', icon: ListOrdered, group: 'setup' },
+  { id: 'checkin', label: 'Check-in', icon: QrCode, group: 'day' },
   // Read-only projection of the match list; shares the Match List permission.
-  { id: 'schedule', label: 'Match Schedule', icon: CalendarClock, permission: 'matchlist' },
-  { id: 'preview', label: 'Preview Screen', icon: MonitorPlay },
-  { id: 'sponsors', label: 'Sponsors', icon: Award },
-  { id: 'accounting', label: 'Accounting', icon: Wallet },
-  { id: 'umpires', label: 'Umpires', icon: Gavel },
-  { id: 'team', label: 'Team', icon: Users, ownerOnly: true },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'schedule', label: 'Match Schedule', icon: CalendarClock, permission: 'matchlist', group: 'day' },
+  { id: 'preview', label: 'Preview Screen', icon: MonitorPlay, group: 'day' },
+  { id: 'umpires', label: 'Umpires', icon: Gavel, group: 'day' },
+  // Event-day category transfers and the extra score sheets they need.
+  { id: 'transfers', label: 'Transfers', icon: ArrowLeftRight, permission: 'brackets', group: 'day' },
+  { id: 'sponsors', label: 'Sponsors', icon: Award, group: 'more' },
+  { id: 'accounting', label: 'Accounting', icon: Wallet, group: 'more' },
+  { id: 'team', label: 'Team', icon: Users, ownerOnly: true, group: 'more' },
+  { id: 'settings', label: 'Settings', icon: Settings, group: 'more' },
+];
+
+const NAV_GROUPS = [
+  { id: 'setup', label: 'Set up' },
+  { id: 'day', label: 'Tournament day' },
+  { id: 'more', label: 'More' },
 ];
 
 function NavButton({ item, active, onClick }) {
@@ -102,11 +110,19 @@ export default function EventWorkspaceLayout({ event: eventProp, children }) {
         )}
       </div>
 
-      <nav className="flex flex-col gap-1">
-        <div className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wide text-ink-500">Manage</div>
-        {visibleItems.map((item) => (
-          <NavButton key={item.id} item={item} active={activeId === item.id} onClick={() => goTo(item.id)} />
-        ))}
+      <nav className="flex flex-col gap-4">
+        {NAV_GROUPS.map((g) => {
+          const items = visibleItems.filter((item) => item.group === g.id);
+          if (items.length === 0) return null;
+          return (
+            <div key={g.id} className="flex flex-col gap-1">
+              <div className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wide text-ink-500">{g.label}</div>
+              {items.map((item) => (
+                <NavButton key={item.id} item={item} active={activeId === item.id} onClick={() => goTo(item.id)} />
+              ))}
+            </div>
+          );
+        })}
       </nav>
 
       <div className="mt-auto flex flex-col gap-2 pt-4">

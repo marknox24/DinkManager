@@ -149,6 +149,27 @@ export async function getPlayoffStatus(categoryId) {
   });
 }
 
+// Ranks a pool with its category's round-robin tie-breakers
+// (categories.tie_breakers) and the pool's completed matches, which the
+// head-to-head tie-breakers need — the same ranking the standings show.
+async function loadPoolRanker(poolBracketIds) {
+  const ids = [...poolBracketIds];
+  if (ids.length === 0) return (teams) => rankTeams(teams);
+  const [{ data: matches, error: mErr }, { data: brackets, error: bErr }] = await Promise.all([
+    supabase.from('matches').select('bracket_id, team_a_id, team_b_id, score_a, score_b, winner_team_id, status').in('bracket_id', ids).eq('status', 'completed'),
+    supabase.from('brackets').select('category_id').in('id', ids).limit(1),
+  ]);
+  if (mErr) throw mErr;
+  if (bErr) throw bErr;
+  let order = null;
+  if (brackets?.[0]?.category_id) {
+    const { data: cat, error: cErr } = await supabase.from('categories').select('*').eq('id', brackets[0].category_id).single();
+    if (cErr) throw cErr;
+    order = cat?.tie_breakers ?? null;
+  }
+  return (teams, bracketId = null) => rankTeams(teams, { matches: (matches || []).filter((m) => bracketId == null || m.bracket_id === bracketId), order });
+}
+
 async function arePoolsComplete(poolBracketIds) {
   if (poolBracketIds.length === 0) return { ok: false, reason: 'No pools have been drawn yet.' };
   const [{ data: teams, error: teamErr }, { data: matches, error: matchErr }] = await Promise.all([
@@ -177,16 +198,17 @@ async function loadPointsQualifiers(plan, poolBrackets, level) {
       poolBrackets.map((b) => b.id)
     );
   if (error) throw error;
+  const rank = await loadPoolRanker(poolBrackets.map((b) => b.id));
   const qualifiers = [];
   for (const b of poolBrackets) {
     const poolTeams = poolRows.filter((t) => t.bracket_id === b.id && !t.withdrawn_at);
     if (poolTeams.length < plan.playoff_advance_per_pool) {
       throw new Error(`Pool ${b.letter} only has ${poolTeams.length} team${poolTeams.length === 1 ? '' : 's'}, fewer than the ${plan.playoff_advance_per_pool} needed to advance.`);
     }
-    const ranked = rankTeams(poolTeams);
-    for (let rank = 1; rank <= plan.playoff_advance_per_pool; rank++) {
-      if (isTiedAtCut(ranked, rank)) {
-        throw new Error(`Pool ${b.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${level.label}.`);
+    const ranked = rank(poolTeams, b.id);
+    for (let place = 1; place <= plan.playoff_advance_per_pool; place++) {
+      if (isTiedAtCut(ranked, place)) {
+        throw new Error(`Pool ${b.letter} has a tie for ${ordinal(place)} place — settle it before generating ${level.label}.`);
       }
     }
     qualifiers.push(...ranked.slice(0, plan.playoff_advance_per_pool).map((t) => ({ ...t, pool_letter: b.letter })));
@@ -317,13 +339,14 @@ async function loadPplGroups(plan, poolBrackets, stageLabel) {
     );
   if (error) throw error;
   const needed = pplRanksNeeded(poolCount);
+  const rankPool = await loadPoolRanker(poolBrackets.map((b) => b.id));
   const rankedByLetter = new Map();
   for (const b of poolBrackets) {
     const groupTeams = poolRows.filter((t) => t.bracket_id === b.id && !t.withdrawn_at);
     if (groupTeams.length < needed) {
       throw new Error(`Group ${b.letter} only has ${groupTeams.length} team${groupTeams.length === 1 ? '' : 's'}, fewer than the ${needed} this setup needs.`);
     }
-    const ranked = rankTeams(groupTeams);
+    const ranked = rankPool(groupTeams, b.id);
     for (let rank = 1; rank <= needed; rank++) {
       if (isTiedAtCut(ranked, rank)) throw new Error(`Group ${b.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${stageLabel}.`);
     }
@@ -480,7 +503,7 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
       if (allTeams.length < plan.playoff_advance_per_pool) {
         throw new Error(`Pool ${pool.letter} only has ${allTeams.length} team${allTeams.length === 1 ? '' : 's'}, fewer than the ${plan.playoff_advance_per_pool} needed to advance.`);
       }
-      const ranked = rankTeams(allTeams);
+      const ranked = (await loadPoolRanker([pool.id]))(allTeams, pool.id);
       for (let rank = 1; rank <= plan.playoff_advance_per_pool; rank++) {
         if (isTiedAtCut(ranked, rank)) {
           throw new Error(`Pool ${pool.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${level.label}.`);
@@ -507,12 +530,13 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
       const allTeams = poolRows.filter((t) => !t.withdrawn_at); // the next-ranked player takes a withdrawn player's seed
 
       rankedByLetter = new Map();
+      const rankPool = await loadPoolRanker(poolBrackets.map((b) => b.id));
       for (const b of poolBrackets) {
         const poolTeams = allTeams.filter((t) => t.bracket_id === b.id);
         if (poolTeams.length < plan.playoff_advance_per_pool) {
           throw new Error(`Bracket ${b.letter} only has ${poolTeams.length} team${poolTeams.length === 1 ? '' : 's'}, fewer than the ${plan.playoff_advance_per_pool} needed to advance.`);
         }
-        const ranked = rankTeams(poolTeams);
+        const ranked = rankPool(poolTeams, b.id);
         for (let rank = 1; rank <= plan.playoff_advance_per_pool; rank++) {
           if (isTiedAtCut(ranked, rank)) {
             throw new Error(`Bracket ${b.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${level.label}.`);

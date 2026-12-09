@@ -365,9 +365,15 @@ export default function PreviewDisplayPage() {
     // single-elimination match — only pool brackets get a standings card.
     return brackets
       .filter((b) => b.kind !== 'playoff')
-      .map((b) => ({ bracket: b, ranked: rankWithWithdrawn(teams.filter((t) => t.bracket_id === b.id)) }))
+      .map((b) => ({
+        bracket: b,
+        ranked: rankWithWithdrawn(
+          teams.filter((t) => t.bracket_id === b.id),
+          { matches: matches.filter((m) => m.bracket_id === b.id), order: category?.tie_breakers }
+        ),
+      }))
       .sort((a, b) => a.bracket.letter.localeCompare(b.bracket.letter));
-  }, [brackets, teams]);
+  }, [brackets, teams, matches, category?.tie_breakers]);
 
   const {
     page: bracketsPage,

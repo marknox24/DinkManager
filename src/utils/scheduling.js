@@ -152,11 +152,29 @@ export const MATCH_STATUS = {
 // teamsByBracket: bracket id -> team ids, in created_at order;
 // gamesByBracket: bracket id -> custom games-per-team target, or null/absent
 // for a full round robin (planCustomRounds builds the reduced schedule).
-export function planRoundRobin(brackets, teamsByBracket, isDouble, gamesByBracket = {}) {
+// A flat custom match order split into rounds of floor(n/2) matches (same as
+// utils/matchSequence.js sequenceRounds; kept here to avoid a circular import).
+function chunkRounds(pairs, n) {
+  const size = Math.max(1, Math.floor(n / 2));
+  const rounds = [];
+  for (let i = 0; i < pairs.length; i += size) rounds.push(pairs.slice(i, i + size));
+  return rounds;
+}
+
+// sequencesByBracket: bracket id -> a custom match order for that pool
+// (team-number pairs, see utils/matchSequence.js), used for a full round
+// robin only — a custom games-per-team target keeps its own schedule.
+export function planRoundRobin(brackets, teamsByBracket, isDouble, gamesByBracket = {}, sequencesByBracket = {}) {
   const schedules = brackets.map((b) => {
     const teamIds = teamsByBracket[b.id] || [];
     const k = isDouble ? null : effectiveGames(teamIds.length, gamesByBracket[b.id]);
-    let rounds = k != null ? planCustomRounds(teamIds, k) : generateRoundRobinRounds(teamIds);
+    const seq = k == null ? sequencesByBracket[b.id] : null;
+    let rounds =
+      k != null
+        ? planCustomRounds(teamIds, k)
+        : seq
+          ? chunkRounds(seq, teamIds.length).map((round) => round.map(([x, y]) => [teamIds[x - 1], teamIds[y - 1]]))
+          : generateRoundRobinRounds(teamIds);
     if (isDouble) {
       const reversed = rounds.map((round) => round.map(([a, c]) => [c, a]));
       rounds = [...rounds, ...reversed];
