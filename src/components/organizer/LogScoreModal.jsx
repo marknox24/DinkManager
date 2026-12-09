@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Trophy } from 'lucide-react';
 import Modal from '../ui/Modal';
-import FormField, { inputClass } from '../ui/FormField';
+import FormField from '../ui/FormField';
+import ScoreEntry from './ScoreEntry';
 import UmpirePicker from './UmpirePicker';
 import { TransferMatchNote } from './TransferBadge';
 import { useToast } from '../../context/ToastContext';
-import { resultTag, teamLabel } from '../../utils/match';
+import { resultTag } from '../../utils/match';
+import { checkScores } from '../../utils/scoreEntry';
 import { matchLevelLabel } from '../../data/playoffApi';
 
 // Editing a result also offers Clear result, for a score logged by mistake:
@@ -15,8 +17,10 @@ export default function LogScoreModal({ match, categoryName, umpires, workload, 
   const { pushToast } = useToast();
   const isEditing = match.status === 'completed';
   const isForfeit = isEditing && Boolean(resultTag(match.result_type));
-  const [scoreA, setScoreA] = useState(isEditing ? String(match.score_a) : '0');
-  const [scoreB, setScoreB] = useState(isEditing ? String(match.score_b) : '0');
+  // A new result starts empty, so both scores have to be typed in (a
+  // pre-filled 0 was easy to leave in by mistake).
+  const [scoreA, setScoreA] = useState(isEditing ? String(match.score_a) : '');
+  const [scoreB, setScoreB] = useState(isEditing ? String(match.score_b) : '');
   const [umpireName, setUmpireName] = useState(match.umpire_name || '');
   const [saving, setSaving] = useState(false);
   // Keeps an umpire who has since been removed from the pool choosable, so
@@ -30,14 +34,9 @@ export default function LogScoreModal({ match, categoryName, umpires, workload, 
   );
 
   const handleSave = async () => {
-    const sA = parseInt(scoreA, 10);
-    const sB = parseInt(scoreB, 10);
-    if (Number.isNaN(sA) || Number.isNaN(sB) || sA < 0 || sB < 0) {
-      pushToast('Enter valid, non-negative scores', 'error');
-      return;
-    }
-    if (sA === sB) {
-      pushToast(isEditing && sA === 0 ? 'To undo a score logged by mistake, use Clear result' : 'Ties are not allowed', 'error');
+    const { sA, sB, error } = checkScores(scoreA, scoreB);
+    if (error) {
+      pushToast(isEditing && sA === 0 && sB === 0 ? 'To undo a score logged by mistake, use Clear result' : error, 'error');
       return;
     }
     if (!umpireName) {
@@ -60,29 +59,18 @@ export default function LogScoreModal({ match, categoryName, umpires, workload, 
       onClose={onClose}
       title={`${isForfeit ? 'Replace forfeit with played score' : isEditing ? 'Edit score' : 'Log score'}${match.match_code ? ` — ${match.match_code}` : ''}`}
       icon={Trophy}
-      maxWidth="max-w-sm"
+      maxWidth="max-w-md"
     >
       <div className="flex flex-col gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-brand-600">
             {categoryName}: {matchLevelLabel(match)}
           </p>
-          <p className="text-sm text-ink-600">
-            <span className="font-semibold text-ink-800">{teamLabel(match.team_a)}</span>
-            <span className="mx-1.5 text-ink-300">vs</span>
-            <span className="font-semibold text-ink-800">{teamLabel(match.team_b)}</span>
-          </p>
+          {match.court && <p className="text-xs text-ink-500">Court {match.court}</p>}
           <TransferMatchNote match={match} />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <FormField label="Score A">
-            <input type="number" value={scoreA} onChange={(e) => setScoreA(e.target.value)} className={`${inputClass} text-center`} autoFocus />
-          </FormField>
-          <FormField label="Score B">
-            <input type="number" value={scoreB} onChange={(e) => setScoreB(e.target.value)} className={`${inputClass} text-center`} />
-          </FormField>
-        </div>
+        <ScoreEntry match={match} scoreA={scoreA} scoreB={scoreB} onChangeA={setScoreA} onChangeB={setScoreB} />
 
         {/* Whoever is picked here is credited with the game on the Umpires
             page, so this is also where a replacement umpire gets recorded.
@@ -116,7 +104,7 @@ export default function LogScoreModal({ match, categoryName, umpires, workload, 
           <button
             onClick={handleSave}
             disabled={saving || choices.length === 0}
-            className="rounded-full bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
+            className="rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.97] disabled:opacity-60"
           >
             {saving ? 'Saving…' : isEditing ? 'Update result' : 'Save result'}
           </button>
