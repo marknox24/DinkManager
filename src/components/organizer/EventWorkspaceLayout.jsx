@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import UmpireRequestAlerts from './UmpireRequestAlerts';
+import { UmpireDeskContext } from '../../hooks/useUmpireDesk';
+import { useUmpireRequests } from '../../hooks/useUmpireRequests';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftRight, Award, CalendarClock, Gavel, LayoutGrid, ListOrdered, Lock, LogOut, Menu, MonitorPlay, PencilLine, QrCode, Settings, Shuffle, UserCog, Users, Wallet, WifiOff, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -65,6 +68,9 @@ export default function EventWorkspaceLayout({ event: eventProp, children }) {
   const event = eventProp ?? ctxEvent;
   const eventName = event?.name;
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Umpire phones' help calls, medical timeouts and next-umpire line-ups,
+  // polled once here for every event page (see useUmpireDesk).
+  const umpireDesk = useUmpireRequests(eventId, { enabled: isOwner || can('matchlist') || can('umpires') });
 
   const visibleItems = NAV_ITEMS.filter((item) => (item.ownerOnly ? isOwner : can(item.permission ?? permissionForNavId(item.id))));
   const activeId = NAV_ITEMS.find((item) => location.pathname.endsWith(`/${item.id}`))?.id || firstAllowedNavId || 'manage';
@@ -173,9 +179,13 @@ export default function EventWorkspaceLayout({ event: eventProp, children }) {
             </button>
           </div>
         )}
-        <main key={location.pathname} className="animate-page-in mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 sm:px-6">
-          {children}
-        </main>
+        <UmpireDeskContext.Provider value={umpireDesk}>
+          <main key={location.pathname} className="animate-page-in mx-auto w-full max-w-[1200px] flex-1 px-4 py-6 sm:px-6">
+            {children}
+          </main>
+          {/* Help calls, medical timeouts and next-umpire line-ups, on every event page. */}
+          <UmpireRequestAlerts />
+        </UmpireDeskContext.Provider>
       </div>
     </div>
   );

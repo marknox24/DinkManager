@@ -1,6 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process'
 import { ALL_UPDATES_COUNT, releaseNotesFromCommits } from './src/utils/releaseNotes.js'
@@ -72,6 +72,39 @@ function versionFile() {
 }
 
 // https://vite.dev/config/
+// Local development only: Vite doesn't run the Vercel /api functions, so the
+// umpire phone's two (notify + manifest) are served here from the same
+// files. Production uses Vercel as usual.
+const DEV_API = ['notify-umpire', 'umpire-manifest']
+function devApi() {
+  return {
+    name: 'dev-api',
+    apply: 'serve',
+    configureServer(server) {
+      Object.assign(process.env, loadEnv('development', process.cwd(), ''))
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url, 'http://localhost')
+        const name = url.pathname.replace(/^\/api\//, '')
+        if (!url.pathname.startsWith('/api/') || !DEV_API.includes(name)) return next()
+        let raw = ''
+        for await (const chunk of req) raw += chunk
+        req.query = Object.fromEntries(url.searchParams)
+        req.body = raw
+        res.status = (code) => ((res.statusCode = code), res)
+        res.json = (obj) => (res.setHeader('Content-Type', 'application/json'), res.end(JSON.stringify(obj)))
+        res.send = (text) => res.end(text)
+        try {
+          const mod = await server.ssrLoadModule(`/api/${name}.js`)
+          await mod.default(req, res)
+        } catch (e) {
+          res.statusCode = 500
+          res.end(String(e?.message || e))
+        }
+      })
+    },
+  }
+}
+
 export default defineConfig({
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
@@ -81,6 +114,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    devApi(),
     tailwindcss(),
     versionFile(),
     // injectManifest (not generateSW): src/sw.js is hand-written specifically

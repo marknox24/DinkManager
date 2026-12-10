@@ -317,6 +317,7 @@ export default function EventEditorPage() {
         ...('playoff_preset' in cat ? { playoff_preset: cat.playoff_preset || null } : {}),
         ...('playoff_semifinal_pairs' in cat ? { playoff_semifinal_pairs: cat.playoff_semifinal_pairs || null } : {}),
         ...('tie_breakers' in cat ? { tie_breakers: cat.tie_breakers || null } : {}),
+        ...('umpire_settings' in cat ? { umpire_settings: cat.umpire_settings || null } : {}),
       });
       setCategories((prev) => prev.map((c) => (c.id === cat.id ? cat : c)));
     } catch (e) {

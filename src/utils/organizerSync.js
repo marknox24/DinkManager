@@ -4,7 +4,7 @@
 // for (see useOrganizerLiveSync). Fields left out of the rows can't trigger one.
 export function matchChangeSignature(rows) {
   return rows
-    .map((m) => [m.id, m.status, m.score_a, m.score_b, m.court, m.winner_team_id, m.result_type, m.running_since, m.umpire_name].join('|'))
+    .map((m) => [m.id, m.status, m.score_a, m.score_b, m.court, m.winner_team_id, m.result_type, m.running_since, m.umpire_name, m.finished_by].join('|'))
     .sort()
     .join('\n');
 }
@@ -21,7 +21,13 @@ export function matchChangeSignatures(rows) {
   });
   return {
     categories: new Map([...byCategory].map(([id, list]) => [id, matchChangeSignature(list)])),
-    live: matchChangeSignature(rows.filter((m) => m.status === 'in_progress')),
+    // Live scores from umpire phones move every rally: they're only in this
+    // signature, so they refresh the court cards and never the full list.
+    live: rows
+      .filter((m) => m.status === 'in_progress')
+      .map((m) => `${matchChangeSignature([m])}|${m.umpire_stage ?? ''}|${m.live_score?.seq ?? ''}`)
+      .sort()
+      .join('\n'),
   };
 }
 

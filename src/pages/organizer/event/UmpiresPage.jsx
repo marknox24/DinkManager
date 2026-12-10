@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Check, Gavel, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Gavel, Pencil, Plus, Smartphone, Trash2, X } from 'lucide-react';
 import { createUmpire, deleteUmpire, getUmpireWorkload, listCategories, listUmpires, updateUmpire } from '../../../data/eventsApi';
 import { listLiveMatchesForEvent } from '../../../data/bracketsApi';
 import { useToast } from '../../../context/ToastContext';
@@ -9,6 +9,13 @@ import { useEventAccess } from '../../../context/EventAccessContext';
 import { useOrganizerLiveSync } from '../../../hooks/useOrganizerLiveSync';
 import { gamesLabel, umpireRotation, workloadFromMatches } from '../../../utils/umpireRotation';
 import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLayout';
+import UmpireAccessModal from '../../../components/organizer/UmpireAccessModal';
+import { endUmpireAway, listUmpirePhones, setUmpireAway } from '../../../data/umpirePhoneApi';
+import { useUmpireBreaks } from '../../../hooks/useUmpireBreaks';
+import { useUmpireDesk } from '../../../hooks/useUmpireDesk';
+import { useNow } from '../../../hooks/useNow';
+import { AutoAssignSwitch, AwayChip, BreakButton } from '../../../components/organizer/UmpireBreakBits';
+import { formatClock } from '../../../utils/umpirePhone';
 
 function StatTile({ label, value }) {
   return (
@@ -51,6 +58,23 @@ export default function UmpiresPage() {
   const [name, setName] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
+  // umpire_id → last time their phone checked in (null = link made, never opened).
+  const [phones, setPhones] = useState(() => new Map());
+  const [phoneFor, setPhoneFor] = useState(null);
+  // Breaks: who is on one now (with a running timer) and today's totals.
+  const { awayById, totalsFor, refresh: refreshBreaks, applyRow } = useUmpireBreaks(eventId, { withLog: true });
+  const now = useNow(1000);
+  const breakTotals = useMemo(() => totalsFor(now), [totalsFor, now]);
+  const loadPhones = useCallback(() => listUmpirePhones(eventId).then(setPhones).catch(() => {}), [eventId]);
+  // A first phone link switches the event's help-call checks to full speed.
+  const { refresh: refreshDesk } = useUmpireDesk();
+  const phonesChanged = useCallback(() => {
+    loadPhones();
+    refreshDesk();
+  }, [loadPhones, refreshDesk]);
+  useEffect(() => {
+    loadPhones();
+  }, [loadPhones]);
 
   useEffect(() => {
     listUmpires(eventId)
@@ -153,6 +177,26 @@ export default function UmpiresPage() {
     }
   };
 
+  const startBreak = async (u, reason) => {
+    try {
+      applyRow(await setUmpireAway(u.id, reason.key, reason.minutes));
+      refreshBreaks();
+      pushToast(`${u.name} is on a break (${reason.label}) — they won't be given a match until it ends`, 'success');
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
+  const endBreak = async (u) => {
+    try {
+      applyRow(await endUmpireAway(u.id));
+      refreshBreaks();
+      pushToast(`${u.name} is back and can be given matches`, 'success');
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
   const removeUmpire = async (u) => {
     const ok = await confirm({
       title: `Remove ${u.name}?`,
@@ -186,6 +230,23 @@ export default function UmpiresPage() {
           </div>
         )}
 
+        {awayById.size > 0 && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+            <div className="text-xs font-bold text-amber-900">
+              On a break now ({awayById.size}) — they can&rsquo;t be given a match until the break ends
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {umpires
+                .filter((u) => awayById.has(u.id))
+                .map((u) => (
+                  <span key={u.id} className="flex items-center gap-1.5 rounded-full bg-white py-0.5 pl-2.5 pr-1 text-xs font-semibold text-ink-800 shadow-sm">
+                    {u.name} <AwayChip away={awayById.get(u.id)} now={now} />
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
+
         <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
@@ -197,6 +258,9 @@ export default function UmpiresPage() {
                 {umpires.length} umpire{umpires.length === 1 ? '' : 's'} on hand
                 {showCounts && umpires.length > 1 ? ' · fewest games first' : ''}
               </p>
+            </div>
+            <div className="ml-auto">
+              <AutoAssignSwitch />
             </div>
           </div>
 
@@ -224,6 +288,8 @@ export default function UmpiresPage() {
             {umpires.length === 0 && <div className="rounded-2xl bg-ink-50 py-10 text-center text-sm text-ink-400">No umpires added yet.</div>}
             {rotation.rows.map((row) => {
               const u = row.umpire;
+              const away = awayById.get(u.id);
+              const bt = breakTotals.get(u.id);
               return editingId === u.id ? (
                 <div key={u.id} className="flex items-center gap-2 rounded-2xl bg-ink-50 px-4 py-2">
                   <input
@@ -250,10 +316,33 @@ export default function UmpiresPage() {
                       <span className="break-words text-sm font-semibold text-ink-800">{u.name}</span>
                       {showCounts && row.fewest && <Chip tone="bg-amber-100 text-amber-700">Fewer games</Chip>}
                       {row.onCourt && <Chip tone="bg-brand-100 text-brand-700">On court</Chip>}
+                      {phones.has(u.id) && <Chip tone="bg-emerald-100 text-emerald-700">{phones.get(u.id) ? 'Phone ready' : 'Phone link made'}</Chip>}
+                      {away && <AwayChip away={away} now={now} />}
                     </div>
                     {showCounts && <GamesBar row={row} />}
+                    {bt && (
+                      <div className="mt-1 text-[11px] font-semibold text-ink-500">
+                        Breaks today: {bt.count} · {formatClock(bt.seconds)} total
+                      </div>
+                    )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
+                    <BreakButton
+                      name={u.name}
+                      away={away}
+                      disabled={row.onCourt}
+                      disabledReason="On court — a break can start after this match"
+                      onStart={(reason) => startBreak(u, reason)}
+                      onEnd={() => endBreak(u)}
+                    />
+                    <button
+                      onClick={() => setPhoneFor(u)}
+                      title="Phone link for scoring"
+                      aria-label={`Phone link for ${u.name}`}
+                      className="flex items-center gap-1 rounded-full bg-white px-2.5 py-1.5 text-[11px] font-bold text-brand-700 shadow-sm ring-1 ring-brand-200 transition hover:bg-brand-50 sm:px-3"
+                    >
+                      <Smartphone size={11} /> <span className="hidden sm:inline">Phone</span>
+                    </button>
                     <button
                       onClick={() => startEdit(u)}
                       title="Edit name"
@@ -294,6 +383,7 @@ export default function UmpiresPage() {
           )}
         </div>
       </div>
+      {phoneFor && <UmpireAccessModal umpire={phoneFor} onClose={() => setPhoneFor(null)} onChanged={phonesChanged} />}
     </EventWorkspaceLayout>
   );
 }

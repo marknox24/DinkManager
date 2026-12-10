@@ -56,6 +56,7 @@ import LiveMatchCard from '../../../components/organizer/LiveMatchCard';
 const DownloadBracketsListModal = lazy(() => import('../../../components/organizer/DownloadBracketsListModal'));
 import { useNow } from '../../../hooks/useNow';
 import { useOrganizerLiveSync } from '../../../hooks/useOrganizerLiveSync';
+import { useUmpireResultAdvance } from '../../../hooks/useUmpireResultAdvance';
 import { isPermanentRejection } from '../../../lib/syncQueue';
 import { usableCourts } from '../../../utils/courts';
 import { formatDuration } from '../../../utils/format';
@@ -720,9 +721,13 @@ export default function BracketsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconnectToken]);
 
+  const advanceUmpireResults = useUmpireResultAdvance(categories);
   useOrganizerLiveSync({
     categoryIds: categories.map((c) => c.id),
     paused: forcedOffline || pendingCount > 0,
+    // Knockout results signed on umpire phones: create the next round (the
+    // new match shows on the next check). Every check, so it catches up too.
+    onRows: advanceUmpireResults,
     // Standings, progress and recent matches are the open category's only;
     // the court cards are event-wide. Reload just what the change touched.
     onChange: (rows, changed) => {

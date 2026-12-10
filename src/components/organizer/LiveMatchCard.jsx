@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Flag, Pause, Play, Radio, Square, X } from 'lucide-react';
+import { Activity, Flag, Pause, Play, Radio, Smartphone, Square, WifiOff, X } from 'lucide-react';
+import { hasLiveScore } from '../scoring/useLiveScore';
+import { formatClock, liveScoreLabel, phoneSignal } from '../../utils/umpirePhone';
+import { useUmpireDesk } from '../../hooks/useUmpireDesk';
 import { liveElapsedSeconds, teamLabel } from '../../utils/match';
 import { formatElapsed } from '../../utils/format';
 import { matchLevelLabel } from '../../data/playoffApi';
@@ -9,7 +12,7 @@ import FinishMatchModal from './FinishMatchModal';
 // Shared live-match card — used on both the Brackets page and the Match List
 // page so pause/resume/cancel/finish behavior only lives in one place. Kept
 // compact so 3-4 fit per row without pushing the schedule far down the page.
-export default function LiveMatchCard({ match, now, categoryName, onTogglePause, onCancel, onFinish, onForfeit }) {
+export default function LiveMatchCard({ match, now, categoryName, onTogglePause, onCancel, onFinish, onForfeit, onScoreLive }) {
   // Finish opens a full score window (FinishMatchModal): each team's name
   // in large type with its own score box, instead of two tiny boxes here.
   const [isFinishing, setIsFinishing] = useState(false);
@@ -18,6 +21,15 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
   const isPaused = !match.running_since;
 
   const openFinish = () => setIsFinishing(true);
+  // Matches sent to an umpire's phone show its live score instead of the
+  // on-this-device scorer (the organizer can still Finish to override).
+  const phoneScored = Boolean(match.umpire_stage);
+  const phoneLabel = liveScoreLabel(match.live_score, { doubles: Boolean(match.team_a?.player2_name || match.team_b?.player2_name) });
+  // Has the phone gone quiet (no signal)? From the umpire desk poll.
+  const { phones, skewMs } = useUmpireDesk();
+  const phone = phoneScored ? phones.find((p) => p.match_id === match.id) : null;
+  const signal = phoneSignal(phone?.last_seen_at, now, skewMs);
+  const gameOver = Boolean(match.live_score?.over);
 
   const handleSave = async (sA, sB) => {
     await onFinish(match, sA, sB);
@@ -65,6 +77,43 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
       >
         {formatElapsed(elapsed)}
       </div>
+
+      {phoneScored && (
+        <div className="mt-1.5 flex items-center justify-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700" title="Scored on the umpire's phone">
+          <Smartphone size={11} className="shrink-0" />
+          {phoneLabel ? (
+            <span className="tabular-nums">
+              {phoneLabel}
+              {match.live_score?.over ? ' · signing' : ''}
+            </span>
+          ) : (
+            <span>Sent — waiting for umpire</span>
+          )}
+        </div>
+      )}
+      {phoneScored && signal.quiet && (
+        <div
+          role="status"
+          className={`mt-1 flex items-start gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold leading-snug ${gameOver ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`}
+          title="The umpire's phone hasn't checked in. Its score is kept on the phone and sent when the signal is back."
+        >
+          <WifiOff size={11} className="mt-0.5 shrink-0" />
+          <span>
+            {gameOver
+              ? `Game over, result not sent yet — no signal from the phone for ${formatClock(signal.seconds)}. Walk over, or Finish with the score.`
+              : `No signal from the phone for ${formatClock(signal.seconds)} — score above may be behind.`}
+          </span>
+        </div>
+      )}
+
+      {onScoreLive && !isFinishing && !phoneScored && (
+        <button
+          onClick={() => onScoreLive(match)}
+          className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1.5 text-[11px] font-bold text-brand-700 transition hover:bg-brand-100"
+        >
+          <Activity size={11} /> {hasLiveScore(match.id) ? 'Resume live scoring' : 'Score live'}
+        </button>
+      )}
 
       {isFinishing && <FinishMatchModal match={match} categoryName={categoryName} onSave={handleSave} onClose={() => setIsFinishing(false)} />}
 

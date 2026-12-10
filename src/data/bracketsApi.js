@@ -1054,6 +1054,22 @@ export async function startScheduledMatch(matchId, { court, umpire_name }, opts)
   return unwrapSyncResult(data);
 }
 
+// Starts a match and hands it to an umpire's phone (see send_match_to_umpire
+// in schema.sql). Online only: the phone needs the server to see it anyway.
+export async function sendMatchToUmpire(matchId, { court, umpire_id }) {
+  const { operationId, clientTs, deviceId } = newOperation();
+  const { data, error } = await supabase.rpc('send_match_to_umpire', {
+    p_operation_id: operationId,
+    p_device_id: deviceId,
+    p_match_id: matchId,
+    p_client_ts: clientTs,
+    p_court: court ?? null,
+    p_umpire_id: umpire_id,
+  });
+  if (error) throw error;
+  return unwrapSyncResult(data);
+}
+
 // "Log score directly" equivalent for a pre-scheduled match row — also
 // reused by the Match List "edit score" pencil to correct an already-
 // completed match, so unlike start/pause/resume/cancel this can't rely on a
@@ -1088,7 +1104,7 @@ export async function listMatchChangeRows(categoryIds) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from('matches')
-      .select('id, status, score_a, score_b, court, winner_team_id, result_type, running_since, umpire_name, finished_at, bracket:bracket_id!inner(category_id)')
+      .select('id, status, score_a, score_b, court, winner_team_id, result_type, running_since, umpire_name, finished_at, finished_by, umpire_stage, live_score, bracket_id, bracket:bracket_id!inner(category_id)')
       .in('bracket.category_id', categoryIds)
       .order('id')
       .range(from, from + PAGE - 1);

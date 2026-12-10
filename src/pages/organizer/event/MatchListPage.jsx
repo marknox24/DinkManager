@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeftRight, ChevronDown, FileText, Flag, LayoutGrid, Lock, ListOrdered, Pencil, Printer, Radio, RefreshCw, Sparkles, Timer, Trash2, Trophy } from 'lucide-react';
 import { getUmpireWorkload, listCategories, listUmpires } from '../../../data/eventsApi';
@@ -11,7 +11,14 @@ import {
   listMatchesForCategory,
   regenerateMatchListForCategory,
   resetCategoryMatchlist,
+  sendMatchToUmpire,
 } from '../../../data/bracketsApi';
+import { listUmpirePhones, notifyUmpire } from '../../../data/umpirePhoneApi';
+import { useUmpireBreaks } from '../../../hooks/useUmpireBreaks';
+import { useUmpireResultAdvance } from '../../../hooks/useUmpireResultAdvance';
+import { newUmpireResults } from '../../../utils/umpirePhone';
+import UmpireResultsBell, { SignatureModal } from '../../../components/organizer/UmpireResultsBell';
+import { UmpireStatusStrip } from '../../../components/organizer/UmpireBreakBits';
 import { PLAYOFF_STAGES, deriveLadderFromPlan, generateStageMatches, getPlayoffStatus, matchLevelLabel, savePlan } from '../../../data/playoffApi';
 import { hasFirstRoundMatchmaking, isPplPlan, semifinalSetupSummary } from '../../../utils/playoffLadder';
 import { getCustomFormat } from '../../../data/customFormats';
@@ -29,6 +36,7 @@ import LiveMatchCard from '../../../components/organizer/LiveMatchCard';
 import TransferBadge from '../../../components/organizer/TransferBadge';
 import ForfeitModal from '../../../components/organizer/ForfeitModal';
 import LogScoreModal from '../../../components/organizer/LogScoreModal';
+import MatchLiveScorer from '../../../components/scoring/MatchLiveScorer';
 import StartMatchModal from '../../../components/organizer/StartMatchModal';
 import PlayoffCrossoverConfirmModal from '../../../components/organizer/PlayoffCrossoverConfirmModal';
 import SemifinalSetupModal from '../../../components/organizer/SemifinalSetupModal';
@@ -98,6 +106,24 @@ export default function MatchListPage() {
   const [brackets, setBrackets] = useState([]);
   const [matches, setMatches] = useState([]);
   const [liveMatches, setLiveMatches] = useState([]);
+  const [scoringLiveMatch, setScoringLiveMatch] = useState(null);
+  // Umpire phones: who has a link (Start match offers "Send to phone"), and
+  // the results that came back from phones (bell list, kept on this device).
+  const [phoneUmpireIds, setPhoneUmpireIds] = useState(() => new Set());
+  const resultsKey = `dm:umpire-results:${eventId}`;
+  const [umpireResults, setUmpireResults] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`dm:umpire-results:${eventId}`) || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [viewingResult, setViewingResult] = useState(null);
+  const openedAt = useRef(Date.now() - 60000);
+  // Every phone result already announced here. Not capped like the bell list
+  // (20), or results that drop off the list would be announced again.
+  const announcedIds = useRef(null);
+  const liveMatchesRef = useRef([]);
   // Games officiated per umpire, for the Start match list; null if unknown.
   const [umpireWorkload, setUmpireWorkload] = useState(null);
   const [bracketProgress, setBracketProgress] = useState([]);
@@ -281,10 +307,66 @@ export default function MatchListPage() {
     loadPlayoffStatus();
   }, [loadPlayoffStatus]);
 
+  useEffect(() => {
+    listUmpirePhones(eventId)
+      .then((m) => setPhoneUmpireIds(new Set(m.keys())))
+      .catch(() => {});
+  }, [eventId, umpires]);
+
+  useEffect(() => {
+    liveMatchesRef.current = liveMatches;
+  }, [liveMatches]);
+
+  const saveUmpireResults = useCallback(
+    (update) =>
+      setUmpireResults((prev) => {
+        const next = update(prev).slice(0, 20);
+        try {
+          localStorage.setItem(resultsKey, JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+        return next;
+      }),
+    [resultsKey]
+  );
+
+  const advanceUmpireResults = useUmpireResultAdvance(categories);
+
+  // A result an umpire's phone just submitted: tell the organizer and keep
+  // it in the bell list (the knockout next round: advanceUmpireResults).
+  const announceUmpireResults = useCallback(
+    (rows) => {
+      if (!announcedIds.current) announcedIds.current = new Set(umpireResults.map((r) => r.id));
+      const fresh = newUmpireResults(rows, announcedIds.current, openedAt.current);
+      if (fresh.length === 0) return;
+      fresh.forEach((m) => announcedIds.current.add(m.id));
+      const entries = fresh.map((m) => {
+        const live = liveMatchesRef.current.find((x) => x.id === m.id);
+        const a = live ? teamLabel(live.team_a) : 'Team A';
+        const b = live ? teamLabel(live.team_b) : 'Team B';
+        const aWon = m.score_a > m.score_b;
+        return {
+          id: m.id,
+          title: `${aWon ? a : b} beat ${aWon ? b : a} ${Math.max(m.score_a, m.score_b)}–${Math.min(m.score_a, m.score_b)}`,
+          detail: `${m.court ? `Court ${m.court}` : 'Court —'}${live?.category_name ? ` · ${live.category_name}` : ''}${m.umpire_name ? ` · ${m.umpire_name}` : ''} · signed`,
+          at: m.finished_at,
+          read: false,
+        };
+      });
+      saveUmpireResults((prev) => [...entries.reverse(), ...prev]);
+      entries.forEach((e) => pushToast(`📱 ${e.detail.split(' · ')[0]}: ${e.title} · signed`, 'success', 6000));
+    },
+    [umpireResults, saveUmpireResults, pushToast]
+  );
+
   // Silent: a background update shouldn't flash the list while someone reads it.
   useOrganizerLiveSync({
     categoryIds: categories.map((c) => c.id),
     paused: forcedOffline || pendingCount > 0,
+    // Knockout results signed on umpire phones: create the next round (the
+    // new match shows on the next check). Every check, so it catches up too.
+    onRows: advanceUmpireResults,
     // The rows cover every match in the event, so the umpire counts come
     // from them rather than another query per organizer per change. The
     // court cards are event-wide; the list, progress and playoff status are
@@ -292,6 +374,7 @@ export default function MatchListPage() {
     // them, with many courts running) doesn't reload those.
     onChange: (rows, changed) => {
       setUmpireWorkload(workloadFromMatches(rows));
+      announceUmpireResults(rows);
       const loads = [];
       if (changed.live) loads.push(loadLiveMatches());
       if (activeCategory && changed.categories.has(activeCategory.id)) {
@@ -415,11 +498,16 @@ export default function MatchListPage() {
       .sort((a, b) => Number(own.has(b)) - Number(own.has(a)) || a - b);
   }, [numCourts, liveMatches, categoryCourtList]);
 
-  // An umpire already officiating a live match can't be double-booked onto another.
+  // Umpire breaks (BRB / CR / Break …) change on their phones; an umpire on
+  // a break can't be picked (see useUmpireBreaks).
+  const { awayById } = useUmpireBreaks(eventId);
+
+  // An umpire already officiating a live match can't be double-booked onto
+  // another, and one on a break can't be given a match.
   const availableUmpires = useMemo(() => {
     const occupied = new Set(liveMatches.map((m) => m.umpire_name).filter(Boolean));
-    return umpires.filter((u) => !occupied.has(u.name));
-  }, [umpires, liveMatches]);
+    return umpires.filter((u) => !occupied.has(u.name) && !awayById.has(u.id));
+  }, [umpires, liveMatches, awayById]);
 
   const isLocked = event?.status === 'finished';
   const blockIfLocked = () => {
@@ -631,8 +719,18 @@ export default function MatchListPage() {
     }
   };
 
-  const handleConfirmStart = withRejectionNotice(async (match, { court, umpire_name }) => {
+  const handleConfirmStart = withRejectionNotice(async (match, { court, umpire_name, umpire_id, toPhone }) => {
     if (blockIfLocked()) return;
+    if (toPhone) {
+      if (blockIfOffline()) return;
+      await sendMatchToUmpire(match.id, { court, umpire_id });
+      pushToast(`Sent to ${umpire_name}'s phone`, 'success');
+      // A phone notification too, for an umpire who's in another app.
+      notifyUmpire(match.id);
+      setStartingMatch(null);
+      await Promise.all([reloadCategoryData(), loadLiveMatches()]);
+      return;
+    }
     const now = new Date().toISOString();
     await enqueueWrite({
       matchId: match.id,
@@ -804,6 +902,9 @@ export default function MatchListPage() {
     });
     pushToast('Match recorded', 'success');
     await Promise.all([reloadCategoryData(), loadLiveMatches(), loadUmpireWorkload(), loadBracketProgress(), loadPlayoffStatus()]);
+    // Tells the live scorer the result was taken, so it can drop its rally log
+    // (a locked event or a rejected write returns undefined instead).
+    return true;
   });
 
   const forfeitIsLocked = (m) =>
@@ -821,7 +922,12 @@ export default function MatchListPage() {
           </div>
           <p className="text-sm text-ink-500">Auto-generate the match schedule for round robin and single elimination categories — and any playoff levels set up after pool play</p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <UmpireResultsBell
+            results={umpireResults}
+            onOpen={setViewingResult}
+            onMarkRead={() => saveUmpireResults((prev) => prev.map((r) => ({ ...r, read: true })))}
+          />
           {can('matchlist') && categories.some((c) => isRoundRobinFormat(c.format)) && (
             <button
               onClick={() => (blockIfLocked() ? null : setCourtPlanOpen(true))}
@@ -863,6 +969,8 @@ export default function MatchListPage() {
 
       <OfflineQueueBanner onDiscarded={() => Promise.all([reloadCategoryData(), loadLiveMatches(), loadBracketProgress(), loadPlayoffStatus()])} />
 
+      <UmpireStatusStrip umpires={umpires} liveMatches={liveMatches} awayById={awayById} now={now} />
+
       {liveMatches.length > 0 && (
         <div className="sticky top-14 z-20 -mx-4 mb-5 bg-[#f3f6f8]/95 px-4 pb-4 pt-1 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:top-0">
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
@@ -876,6 +984,7 @@ export default function MatchListPage() {
                 onCancel={handleCancelLive}
                 onFinish={handleFinishLive}
                 onForfeit={setForfeitingMatch}
+                onScoreLive={setScoringLiveMatch}
               />
             ))}
           </div>
@@ -1306,6 +1415,14 @@ export default function MatchListPage() {
       {forfeitingMatch && (
         <ForfeitModal match={forfeitingMatch} categoryName={activeCategory?.name ?? forfeitingMatch.category_name} onSave={handleForfeit} onClose={() => setForfeitingMatch(null)} />
       )}
+      {scoringLiveMatch && (
+        <MatchLiveScorer
+          match={scoringLiveMatch}
+          categoryName={scoringLiveMatch.category_name}
+          onFinish={handleFinishLive}
+          onClose={() => setScoringLiveMatch(null)}
+        />
+      )}
       {loggingMatch && (
         <LogScoreModal
           match={loggingMatch}
@@ -1322,6 +1439,7 @@ export default function MatchListPage() {
           onClose={() => setLoggingMatch(null)}
         />
       )}
+      {viewingResult && <SignatureModal result={viewingResult} onClose={() => setViewingResult(null)} />}
       {startingMatch && (
         <StartMatchModal
           match={startingMatch}
@@ -1330,7 +1448,9 @@ export default function MatchListPage() {
           suggestedCourts={categoryCourtList.length < numCourts ? categoryCourtList : null}
           bracketCourt={bracketCourts.get(startingMatch.bracket_letter) ?? null}
           availableUmpires={availableUmpires}
+          awayUmpires={umpires.filter((u) => awayById.has(u.id)).map((u) => ({ ...u, away: awayById.get(u.id) }))}
           workload={umpireWorkload}
+          phoneUmpireIds={phoneUmpireIds}
           onStart={handleConfirmStart}
           onClose={() => setStartingMatch(null)}
         />

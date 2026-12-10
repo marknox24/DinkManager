@@ -86,3 +86,39 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 self.addEventListener('activate', () => self.clients.claim());
+
+// Umpire phones: "New match · Court 3" when the organizer sends a match
+// (see api/notify-umpire.js). Tapping it brings the umpire page back, or
+// opens it when it was closed.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: 'DinkManager', body: event.data?.text() };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'New match', {
+      body: data.body || 'Tap to open your next match.',
+      tag: data.tag,
+      renotify: true,
+      requireInteraction: true,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      vibrate: [200, 100, 200],
+      data: { url: data.url || '/' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url === target) || list.find((c) => new URL(c.url).pathname.startsWith('/u/'));
+      if (open) return open.focus().then((c) => (c && c.url !== target ? c.navigate(target) : c));
+      return self.clients.openWindow(target);
+    })
+  );
+});

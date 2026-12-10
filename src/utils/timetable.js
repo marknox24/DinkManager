@@ -388,6 +388,8 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
       scoreB: i.match?.score_b ?? null,
       winnerTeamId: i.match?.winner_team_id ?? null,
       resultType: i.match?.result_type ?? 'played',
+      // Point score from the umpire's phone while it's being played.
+      liveScore: i.match?.umpire_stage && typeof i.match?.live_score?.a === 'number' ? i.match.live_score : null,
       paused: false,
       runningLong: false,
       isNext: false,

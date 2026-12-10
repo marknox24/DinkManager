@@ -88,6 +88,8 @@ function briefTeamName(team) {
 // Single Elimination's compact court strip: one line per court instead of
 // the full-size card grid, so courts cost a row of chips, not a third of
 // the screen, leaving the bracket tree the height it needs.
+const hasLiveScore = (m) => Boolean(m?.umpire_stage) && typeof m.live_score?.a === 'number' && typeof m.live_score?.b === 'number';
+
 function CourtChip({ court, match }) {
   return (
     <div
@@ -102,6 +104,11 @@ function CourtChip({ court, match }) {
           <span className="min-w-0 truncate text-[10px] font-semibold text-ink-800">
             {briefTeamName(match.team_a)} v {briefTeamName(match.team_b)}
           </span>
+          {hasLiveScore(match) && (
+            <span className="shrink-0 text-[10px] font-black tabular-nums text-emerald-700">
+              {match.live_score.a}–{match.live_score.b}
+            </span>
+          )}
         </>
       ) : (
         <span className="text-[10px] text-ink-300">Open</span>
@@ -497,11 +504,26 @@ export default function PreviewDisplayPage() {
             <div className="truncate text-[9px] font-bold uppercase tracking-wide text-emerald-600">
               {m.category_name}: {matchLevelLabel(m)}
             </div>
-            <div className="mt-0.5 text-[11px] font-bold leading-snug text-ink-900">
-              <div className="truncate">{teamLabel(m.team_a)}</div>
-              <div className="text-[9px] font-semibold uppercase tracking-wide text-emerald-500">vs</div>
-              <div className="truncate">{teamLabel(m.team_b)}</div>
-            </div>
+            {hasLiveScore(m) ? (
+              // Live point score from the umpire's phone (as fresh as the
+              // snapshot, ~10-15 s).
+              <div className="mt-0.5 text-[11px] font-bold leading-snug text-ink-900">
+                <div className="flex items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate">{teamLabel(m.team_a)}</span>
+                  <span className="text-base font-black tabular-nums text-emerald-700">{m.live_score.a}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate">{teamLabel(m.team_b)}</span>
+                  <span className="text-base font-black tabular-nums text-emerald-700">{m.live_score.b}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-0.5 text-[11px] font-bold leading-snug text-ink-900">
+                <div className="truncate">{teamLabel(m.team_a)}</div>
+                <div className="text-[9px] font-semibold uppercase tracking-wide text-emerald-500">vs</div>
+                <div className="truncate">{teamLabel(m.team_b)}</div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="mt-2 text-[11px] text-ink-300">No match</div>

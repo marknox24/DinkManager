@@ -88,6 +88,16 @@ function DelayBanner({ summary, now }) {
   );
 }
 
+// "7–4" while an umpire's phone scores the match (refreshed with the page).
+function LiveScore({ live }) {
+  if (!live) return null;
+  return (
+    <span className="ml-1.5 inline-block rounded-md bg-emerald-50 px-1.5 py-px text-xs font-black tabular-nums text-emerald-700" title="Live score from the umpire">
+      {live.a}–{live.b}
+    </span>
+  );
+}
+
 function CourtStrip({ courts }) {
   if (!courts.some((c) => c.live || c.next)) return null;
   return (
@@ -99,6 +109,7 @@ function CourtStrip({ courts }) {
             <div className="text-sm">
               <span className="mr-1.5 inline-block rounded-full bg-rose-100 px-1.5 py-px text-[10px] font-bold text-rose-700">NOW</span>
               <span className="font-semibold text-ink-900">{matchupText(c.live)}</span>
+              <LiveScore live={c.live.liveScore} />
             </div>
           ) : (
             <div className="text-sm text-ink-400">Free</div>
@@ -123,7 +134,10 @@ function ScheduleRow({ row, now, mode, eventId }) {
           <div className="text-sm font-bold text-ink-500">{row.endMs ? clock(row.endMs, now) : 'Finished'}</div>
         ) : row.status === 'live' ? (
           <>
-            <div className="text-sm font-bold text-rose-700">{row.paused ? 'Paused' : 'In play'}</div>
+            <div className="text-sm font-bold text-rose-700">
+              {row.paused ? 'Paused' : 'In play'}
+              <LiveScore live={row.liveScore} />
+            </div>
             <div className="text-xs text-ink-400">{row.runningLong ? 'Running long' : `Est. end ${clock(row.endMs, now)}`}</div>
           </>
         ) : (

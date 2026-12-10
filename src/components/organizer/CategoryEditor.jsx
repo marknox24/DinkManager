@@ -13,6 +13,7 @@ import FormattableTextarea from '../ui/FormattableTextarea';
 import PlayoffStagesEditor from './PlayoffStagesEditor';
 import QualificationEditor from './QualificationEditor';
 import TieBreakerFields from './TieBreakerFields';
+import UmpireRulesFields from './UmpireRulesFields';
 
 // One category card. Collapsed it reads as a summary (name, format, fee and
 // whether a knockout stage is set); "Edit" opens it into numbered sections
@@ -328,6 +329,13 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                 <TieBreakerFields value={local.tie_breakers} onChange={(tie_breakers) => commit({ tie_breakers })} />
               </div>
             )}
+            <div className="mb-4">
+              <UmpireRulesFields
+                value={local.umpire_settings}
+                hasKnockout={isRR && local.playoff_enabled}
+                onChange={(umpire_settings) => commit({ umpire_settings })}
+              />
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <FormField label="Est. time per match (min)" hint="Used to estimate the schedule. Leave empty to use the event default.">
                   <input

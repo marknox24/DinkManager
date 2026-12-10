@@ -16,11 +16,15 @@ const CHECK_MS = 10000;
 // what moved: { categories: Set of category ids, live: boolean }. With many
 // courts running, most changes are in a category this screen isn't showing,
 // so a page reloads only the views a change touched.
-export function useOrganizerLiveSync({ categoryIds, paused, onChange }) {
+// onRows (optional) gets the rows of every check, the first one included —
+// for catch-up work that must also see what happened before the page opened.
+export function useOrganizerLiveSync({ categoryIds, paused, onChange, onRows }) {
   const onChangeRef = useRef(onChange);
+  const onRowsRef = useRef(onRows);
   const pausedRef = useRef(paused);
   useEffect(() => {
     onChangeRef.current = onChange;
+    onRowsRef.current = onRows;
     pausedRef.current = paused;
   });
   const idsKey = categoryIds.join(',');
@@ -40,6 +44,7 @@ export function useOrganizerLiveSync({ categoryIds, paused, onChange }) {
         const next = matchChangeSignatures(rows);
         const changed = last ? changedMatchScopes(last, next) : null;
         last = next;
+        if (!cancelled) onRowsRef.current?.(rows);
         if (changed && !cancelled) await onChangeRef.current(rows, changed);
       } catch {
         // A missed check is harmless: the next one catches up.

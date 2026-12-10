@@ -29,6 +29,8 @@ const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage'));
 const PrivacyPolicyPage = lazy(() => import('./pages/legal/PrivacyPolicyPage'));
 const TermsPage = lazy(() => import('./pages/legal/TermsPage'));
 const UpdatesPage = lazy(() => import('./pages/UpdatesPage'));
+const ScorePage = lazy(() => import('./pages/ScorePage'));
+const UmpirePhonePage = lazy(() => import('./pages/umpire/UmpirePhonePage'));
 const PlayerLoginPage = lazy(() => import('./pages/player/PlayerLoginPage'));
 const PlayerSignupPage = lazy(() => import('./pages/player/PlayerSignupPage'));
 const PlayerDashboardPage = lazy(() => import('./pages/player/PlayerDashboardPage'));
@@ -196,6 +198,8 @@ function AppRoutes() {
         <Route path="/privacy" element={<PrivacyPolicyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/updates" element={<UpdatesPage />} />
+        <Route path="/score" element={<ScorePage />} />
+        <Route path="/u/:token" element={<RequireSupabase><UmpirePhonePage /></RequireSupabase>} />
         <Route path="/player/login" element={<RequireSupabase><PlayerLoginPage /></RequireSupabase>} />
         <Route path="/player/signup" element={<RequireSupabase><PlayerSignupPage /></RequireSupabase>} />
         <Route path="/player/dashboard" element={<Protected role="player"><PlayerDashboardPage /></Protected>} />

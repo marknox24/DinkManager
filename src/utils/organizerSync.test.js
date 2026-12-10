@@ -53,3 +53,21 @@ test('a category whose matches were all deleted still counts as changed', () => 
   const changed = changedMatchScopes(matchChangeSignatures([inCat('a'), inCat('b', { id: 'm2' })]), matchChangeSignatures([inCat('a')]));
   assert.deepEqual([...changed.categories], ['b']);
 });
+
+test('a live score from an umpire phone refreshes only the court cards', () => {
+  const base = { id: 'm1', status: 'in_progress', court: 2, bracket: { category_id: 'c1' }, umpire_stage: 'scoring' };
+  const before = matchChangeSignatures([{ ...base, live_score: { a: 3, b: 1, seq: 10 } }]);
+  const after = matchChangeSignatures([{ ...base, live_score: { a: 4, b: 1, seq: 11 } }]);
+  const changed = changedMatchScopes(before, after);
+  assert.equal(changed.live, true);
+  assert.equal(changed.categories.size, 0);
+});
+
+test('a result submitted from an umpire phone reloads its category', () => {
+  const base = { id: 'm1', court: 2, bracket: { category_id: 'c1' } };
+  const before = matchChangeSignatures([{ ...base, status: 'in_progress', umpire_stage: 'scoring' }]);
+  const after = matchChangeSignatures([{ ...base, status: 'completed', score_a: 11, score_b: 4, finished_by: 'umpire' }]);
+  const changed = changedMatchScopes(before, after);
+  assert.equal(changed.live, true);
+  assert.ok(changed.categories.has('c1'));
+});

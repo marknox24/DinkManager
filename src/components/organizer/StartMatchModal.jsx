@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play } from 'lucide-react';
+import { Play, Smartphone } from 'lucide-react';
 import Modal from '../ui/Modal';
 import FormField, { inputClass } from '../ui/FormField';
 import Select from '../ui/Select';
@@ -8,6 +8,27 @@ import { teamLabel } from '../../utils/match';
 import { matchLevelLabel } from '../../data/playoffApi';
 import UmpirePicker from './UmpirePicker';
 import { TransferMatchNote } from './TransferBadge';
+import { AwayChip } from './UmpireBreakBits';
+import { useNow } from '../../hooks/useNow';
+
+// Umpires on a break don't appear in the picker; say who and for how long,
+// so the organizer isn't left wondering where they went.
+function AwayNote({ umpires }) {
+  const now = useNow(1000);
+  if (!umpires?.length) return null;
+  return (
+    <div className="rounded-xl bg-amber-50 px-3 py-2.5">
+      <p className="text-xs font-semibold text-amber-900">On a break — can&rsquo;t be given a match until the break ends:</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {umpires.map((u) => (
+          <span key={u.id} className="flex items-center gap-1 text-xs font-semibold text-ink-700">
+            {u.name} <AwayChip away={u.away} now={now} size="xs" />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 // Court and umpire are required before a match can go live — keeps every
 // live match tied to a real court/official and never over the venue's
@@ -27,18 +48,34 @@ export default function StartMatchModal({
   bracketCourt = null,
   availableUmpires,
   workload,
+  phoneUmpireIds = null,
+  awayUmpires = [],
   onStart,
   onClose,
 }) {
   const { pushToast } = useToast();
   const ownCourtBusy = bracketCourt != null && !availableCourts.includes(bracketCourt);
-  const [court, setCourt] = useState(() => {
+  const defaultCourt = () => {
     if (bracketCourt != null) return ownCourtBusy ? '' : String(bracketCourt);
     const first = suggestedCourts ? availableCourts.find((c) => suggestedCourts.includes(c)) : null;
     return first ? String(first) : '';
-  });
+  };
+  const [court, setCourt] = useState(defaultCourt);
+  // Opened right after switching category, the bracket's court plan may land
+  // a moment later: follow it until the organizer picks a court themselves.
+  const [courtTouched, setCourtTouched] = useState(false);
+  const [planCourt, setPlanCourt] = useState(bracketCourt);
+  if (planCourt !== bracketCourt) {
+    setPlanCourt(bracketCourt);
+    if (!courtTouched) setCourt(defaultCourt());
+  }
   const [umpireName, setUmpireName] = useState('');
   const [starting, setStarting] = useState(false);
+  // Umpires with a phone link get the match on their phone by default.
+  const [toPhone, setToPhone] = useState(true);
+  const chosen = availableUmpires.find((u) => u.name === umpireName);
+  const hasPhone = Boolean(chosen && phoneUmpireIds?.has(chosen.id));
+  const sendToPhone = hasPhone && toPhone;
 
   const canStart = availableCourts.length > 0 && availableUmpires.length > 0;
 
@@ -60,7 +97,7 @@ export default function StartMatchModal({
     }
     setStarting(true);
     try {
-      await onStart(match, { court: parseInt(court, 10), umpire_name: umpireName });
+      await onStart(match, { court: parseInt(court, 10), umpire_name: umpireName, umpire_id: chosen?.id, toPhone: sendToPhone });
     } catch (e) {
       pushToast(e.message, 'error');
     } finally {
@@ -91,7 +128,9 @@ export default function StartMatchModal({
           <p className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-600">
             No umpires available. Add one from the Umpires page, or wait for one to free up from a live match.
           </p>
-        ) : (
+        ) : null}
+        {availableCourts.length > 0 && availableUmpires.length === 0 && <AwayNote umpires={awayUmpires} />}
+        {availableCourts.length === 0 || availableUmpires.length === 0 ? null : (
           <div className="flex flex-col gap-4">
             {ownCourtBusy && (
               <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
@@ -99,7 +138,15 @@ export default function StartMatchModal({
               </p>
             )}
             <FormField label="Court">
-              <Select value={court} onChange={(e) => setCourt(e.target.value)} className={inputClass} autoFocus>
+              <Select
+                value={court}
+                onChange={(e) => {
+                  setCourtTouched(true);
+                  setCourt(e.target.value);
+                }}
+                className={inputClass}
+                autoFocus
+              >
                 <option value="" disabled>
                   Select court
                 </option>
@@ -116,6 +163,18 @@ export default function StartMatchModal({
               </Select>
             </FormField>
             <UmpirePicker umpires={availableUmpires} workload={workload} value={umpireName} onChange={setUmpireName} recommend />
+            <AwayNote umpires={awayUmpires} />
+            {hasPhone && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-2.5">
+                <input type="checkbox" checked={toPhone} onChange={(e) => setToPhone(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand-600" />
+                <span className="text-xs text-ink-700">
+                  <b className="flex items-center gap-1 text-sm text-ink-900">
+                    <Smartphone size={13} /> Send to {umpireName}'s phone
+                  </b>
+                  They score it on their phone; the winner signs and the result comes back here by itself.
+                </span>
+              </label>
+            )}
           </div>
         )}
 
@@ -128,7 +187,7 @@ export default function StartMatchModal({
             disabled={starting || !canStart}
             className="rounded-full bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
           >
-            {starting ? 'Starting…' : 'Start match'}
+            {starting ? (sendToPhone ? 'Sending…' : 'Starting…') : sendToPhone ? 'Send to phone' : 'Start match'}
           </button>
         </div>
       </div>
