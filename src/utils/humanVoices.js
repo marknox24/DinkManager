@@ -1,17 +1,18 @@
 // Human-sounding umpire voices from ElevenLabs, shared by the phone/scorer
-// (the voice picker) and /api/tts (which only speaks with these). Each one
-// has to be added to the ElevenLabs account under "My Voices" before the API
-// can use it. Extra voices can be added without a code change through the
+// (the voice picker) and /api/tts (which only speaks with these). Extra
+// voices can be added without a code change through the
 // ELEVENLABS_EXTRA_VOICES setting ("id:Name,id:Name").
 
-// Free-plan voices only (premium library voices need a paid ElevenLabs plan).
+// ElevenLabs' own built-in voices: the only ones a free account may use from
+// an app (shared library voices, like the Filipino ones, need a paid plan;
+// add them with ELEVENLABS_EXTRA_VOICES after upgrading).
 export const HUMAN_VOICES = [
-  { id: '24JGmqE2AvYy6abpAy3g', name: 'Lloyd', gender: 'Man', note: 'sports announcer' },
-  { id: 'XeomjLZoU5rr4yNIg16w', name: 'Maia', gender: 'Woman', note: 'Filipino' },
-  { id: 'vy5FHcwTzRxpcxreOntL', name: 'Manny', gender: 'Man', note: 'Filipino' },
-  { id: 'u0P5zPuh3SvxTi9vSTCn', name: 'Zia', gender: 'Woman', note: 'Filipino' },
-  { id: '4RLeKvASM0Zt73Htf5GF', name: 'Maria', gender: 'Woman', note: 'Filipino' },
-  { id: '6LXO12QQcaZd6xGp9UIZ', name: 'Cielle', gender: 'Woman', note: 'Filipino' },
+  { id: 'nPczCjzI2devNBz1zQrb', name: 'Brian', gender: 'Man', note: 'deep, American' },
+  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah', gender: 'Woman', note: 'confident, American' },
+  { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George', gender: 'Man', note: 'warm, British' },
+  { id: 'cgSgspJ2msm6clMCkdW9', name: 'Jessica', gender: 'Woman', note: 'bright, American' },
+  { id: 'CwhRBWXzGAHq8TQ4Fs17', name: 'Roger', gender: 'Man', note: 'relaxed, American' },
+  { id: 'FGY2WhTYpPnrIDTdsKH5', name: 'Laura', gender: 'Woman', note: 'upbeat, American' },
 ];
 
 const VOICE_ID_RE = /^[A-Za-z0-9]{10,40}$/;
