@@ -20,7 +20,8 @@ import { sendError } from './_cache.js';
 const DEFAULT_MODEL = 'eleven_multilingual_v2';
 
 function config() {
-  const key = process.env.ELEVENLABS_API_KEY;
+  // Trimmed: a key pasted into Vercel often carries a stray space or newline.
+  const key = (process.env.ELEVENLABS_API_KEY || '').trim();
   if (!key) return null;
   return {
     key,
