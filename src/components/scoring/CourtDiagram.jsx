@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { playerName } from '../../utils/liveScoring';
+import { playerName, shortName } from '../../utils/liveScoring';
 import { TEAM_STYLE } from './teamStyle';
 
 // Bird's-eye pickleball court from the umpire's chair, drawn to scale
@@ -273,7 +273,7 @@ export default function CourtDiagram({ setup, state, onPickServer, onStack, clas
             strokeWidth="3"
             paintOrder="stroke"
           >
-            {clip(p.name)}
+            {clip(shortName(p.name))}
           </text>
         </g>
         );

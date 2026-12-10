@@ -1,5 +1,5 @@
 import { Trophy } from 'lucide-react';
-import { playerName } from '../../utils/liveScoring';
+import { playerName, teamLabel } from '../../utils/liveScoring';
 import { TEAM_STYLE } from './teamStyle';
 
 const fmtPct = (v) => (v == null ? '—' : `${v}%`);
@@ -28,7 +28,7 @@ export function StatsTable({ setup, stats, compact = false }) {
           <th className="py-1.5 text-left text-[11px] font-bold uppercase tracking-wide text-ink-400" />
           {['A', 'B'].map((team) => (
             <th key={team} className={`w-[28%] truncate py-1.5 text-right text-[11px] font-extrabold uppercase tracking-wide ${TEAM_STYLE[team].text}`}>
-              <span className="block truncate">{setup.teams[team].name || `Team ${team}`}</span>
+              <span className="block truncate">{teamLabel(setup, team)}</span>
             </th>
           ))}
         </tr>
@@ -68,7 +68,7 @@ export default function ScoreSummary({ setup, state, stats, durationMs, actions 
       <div className="rounded-2xl bg-ink-900 p-5 text-center text-white">
         {w && (
           <p className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-300">
-            <Trophy size={14} /> {setup.teams[w].name} wins
+            <Trophy size={14} /> {teamLabel(setup, w)} wins
           </p>
         )}
         <div className="mt-2 flex items-center justify-center gap-4">
@@ -77,7 +77,7 @@ export default function ScoreSummary({ setup, state, stats, durationMs, actions 
               {i === 1 && <span className="text-2xl font-bold text-white/40">–</span>}
               <div>
                 <div className="text-5xl font-black tabular-nums">{state.score[team]}</div>
-                <div className="mt-1 max-w-[8rem] truncate text-xs font-semibold text-white/70">{setup.teams[team].name}</div>
+                <div className="mt-1 max-w-[8rem] truncate text-xs font-semibold text-white/70">{teamLabel(setup, team)}</div>
               </div>
             </div>
           ))}

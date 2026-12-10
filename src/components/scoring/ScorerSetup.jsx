@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Anchor, ClipboardCheck, Play, Volume2 } from 'lucide-react';
-import { DEFAULT_SETUP, replay } from '../../utils/liveScoring';
+import { DEFAULT_SETUP, replay, teamLabel } from '../../utils/liveScoring';
 import CourtDiagram from './CourtDiagram';
 import { TEAM_STYLE } from './teamStyle';
 import { canSpeak, currentHumanVoice, humanChoice, prefetchCalls, readVoiceId, saveVoice, speak, useHumanVoices, useVoices } from './useAnnouncer';
@@ -115,7 +115,7 @@ export default function ScorerSetup({ initial, lockTeams = false, lockedRules = 
         <div className="flex gap-1 rounded-xl bg-ink-100 p-1">
           {['A', 'B'].map((team) => (
             <button key={team} type="button" className={segBtn(setup.firstServer === team)} onClick={() => setSetup((s) => ({ ...s, firstServer: team }))}>
-              <span className="block truncate">{setup.teams[team].name || `Team ${team}`}</span>
+              <span className="block truncate">{teamLabel(setup, team)}</span>
             </button>
           ))}
         </div>

@@ -296,6 +296,28 @@ export function serveStats(annotated = []) {
   return stats;
 }
 
+// First name only, so long names fit a phone screen: "Dane Tethony Paul Y.
+// Mansing" -> "Dane". Placeholder names ("Player 1", "Team A #2") stay whole.
+export function shortName(name) {
+  const s = String(name || '').trim();
+  if (!s || /\s#?\d+$/.test(s)) return s;
+  return s.split(/\s+/)[0];
+}
+
+// Short team label: tournament teams are named after their players ("Ana
+// Cruz & Bea Lim"), so they show as first names ("Ana & Bea"). A name the
+// umpire typed themselves ("Team A", "Sharks") stays as it is.
+export function teamLabel(setup, team) {
+  const t = setup.teams?.[team] || {};
+  const name = (t.name || '').trim() || `Team ${team}`;
+  const players = (t.players || []).map((p) => (p || '').trim()).filter(Boolean);
+  if (players.length && players.every((p) => name.includes(p))) return players.map(shortName).join(' & ');
+  return name;
+}
+
+// The same label as it is said out loud ("Ana and Bea").
+export const spokenTeam = (setup, team) => teamLabel(setup, team).replace(/\s*&\s*/g, ' and ');
+
 // Player display name for a team slot, falling back to the team name.
 export function playerName(setup, team, idx) {
   const p = setup.teams?.[team]?.players?.[idx];
@@ -325,7 +347,7 @@ export function spokenScore(state, setup) {
 // not said here: the umpire calls it with scoreCall() once both teams are
 // ready, the way a referee does before each serve.
 export function spokenCall(state, setup) {
-  const team = (t) => setup.teams?.[t]?.name || `Team ${t}`;
+  const team = (t) => spokenTeam(setup, t);
   const e = state.lastEvent;
   if (state.gameOver) {
     const hi = Math.max(state.score.A, state.score.B);
@@ -337,7 +359,7 @@ export function spokenCall(state, setup) {
   if (e.type === 'switch_ends') return 'Ends changed.';
   if (e.type === 'stack') return e.right == null ? `${team(e.team)}, stacking off.` : `${team(e.team)} stacking.`;
   if (e.type === 'side_out') return 'Side out.';
-  if (e.type === 'set_server') return `${playerName(setup, state.servingTeam, e.player)} to serve.`;
+  if (e.type === 'set_server') return `${shortName(playerName(setup, state.servingTeam, e.player))} to serve.`;
   let text = e.outcome === 'side_out' ? 'Side out.' : e.outcome === 'to_second_server' ? 'Second server.' : 'Point.';
   if (state.switchJustDue) text += ' Switch ends.';
   return text;

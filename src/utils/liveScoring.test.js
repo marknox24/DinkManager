@@ -212,3 +212,25 @@ test('stacking only changes where the team plays, never the serve order', () => 
   assert.equal(off.stack.A, null);
   assert.equal(spokenCall(off, named), 'Team A, stacking off.');
 });
+
+import { shortName, teamLabel, spokenTeam } from './liveScoring.js';
+
+test('first names keep long tournament names short on a phone', () => {
+  assert.equal(shortName('Dane Tethony Paul Y. Mansing'), 'Dane');
+  assert.equal(shortName('Cee-Jay Cabauatan'), 'Cee-Jay');
+  assert.equal(shortName('Player 1'), 'Player 1');
+  assert.equal(shortName('Team A #2'), 'Team A #2');
+  const t = {
+    type: 'doubles',
+    teams: {
+      A: { name: 'Eugenio Catadman Ii & Cee-Jay Cabauatan', players: ['Eugenio Catadman Ii', 'Cee-Jay Cabauatan'] },
+      B: { name: 'Sharks', players: ['Ana Cruz', 'Bea Lim'] },
+    },
+  };
+  assert.equal(teamLabel(t, 'A'), 'Eugenio & Cee-Jay');
+  assert.equal(spokenTeam(t, 'A'), 'Eugenio and Cee-Jay');
+  assert.equal(teamLabel(t, 'B'), 'Sharks');
+  assert.equal(teamLabel({ type: 'singles', teams: { A: { name: 'Dane Mansing', players: ['Dane Mansing'] } } }, 'A'), 'Dane');
+  assert.equal(teamLabel({ teams: { A: { name: '', players: [] } } }, 'A'), 'Team A');
+  assert.equal(spokenCall(replay(t, [{ type: 'timeout', team: 'A' }]), t), 'Timeout, Eugenio and Cee-Jay.');
+});

@@ -41,7 +41,7 @@ export const MAX_TTS_CHARS = 140;
 const TTS_TEXT_RE = /^[\p{L}\p{M}0-9 ,.'!?-]+$/u;
 
 export function cleanTtsText(text) {
-  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const t = String(text || '').replace(/\s*&\s*/g, ' and ').replace(/\s+/g, ' ').trim();
   if (!t || t.length > MAX_TTS_CHARS || !TTS_TEXT_RE.test(t)) return null;
   return t;
 }

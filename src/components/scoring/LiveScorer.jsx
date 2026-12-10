@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, BarChart3, Check, Megaphone, RotateCcw, Smartphone, Timer, Trophy, Undo2, Volume2, VolumeX, X } from 'lucide-react';
-import { numberWord, other, playerName, scoreCall, spokenCall, spokenScore } from '../../utils/liveScoring';
+import { numberWord, other, playerName, scoreCall, shortName, spokenCall, spokenScore, spokenTeam, teamLabel } from '../../utils/liveScoring';
 import { StatsTable } from './ScoreSummary';
 import { TEAM_STYLE } from './teamStyle';
 import { useWakeLock } from './useLiveScore';
@@ -29,7 +29,7 @@ function TeamPanel({ team, setup, state, onPoint }) {
     <>
       <span className={`flex w-full items-center justify-center gap-1.5 truncate text-[14px] font-extrabold ${serving ? 'text-white' : 'text-white/60'}`}>
         <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${serving ? 'bg-white' : style.bg}`} />
-        <span className="truncate">{setup.teams[team].name}</span>
+        <span className="truncate">{teamLabel(setup, team)}</span>
       </span>
       <span className={`font-black tabular-nums leading-none tracking-tight ${serving || won ? 'text-white' : 'text-white/45'}`} style={{ fontSize: 'min(20vw, 36vh)' }}>
         {state.score[team]}
@@ -82,7 +82,7 @@ function TimeoutButton({ team, setup, state, onTimeout }) {
       <span className="flex items-center gap-1 text-[12px] font-bold">
         <Timer size={14} /> Timeout
       </span>
-      <span className="max-w-full truncate text-[10px] font-semibold text-white/50">{setup.teams[team].name}</span>
+      <span className="max-w-full truncate text-[10px] font-semibold text-white/50">{teamLabel(setup, team)}</span>
       <span className="flex gap-1">
         {Array.from({ length: state.maxTimeouts }, (_, i) => (
           <span key={i} className={`h-2 w-2 rounded-full ${i < left ? style.bg : 'bg-white/15'}`} />
@@ -125,11 +125,11 @@ function IconButton({ label, onClick, children, tone = '' }) {
 // switch stacking on or off by accident.
 function StackConfirm({ setup, state, pending, onCancel, onConfirm }) {
   const { team, right } = pending;
-  const teamName = setup.teams[team].name;
+  const teamName = teamLabel(setup, team);
   const stopping = right == null;
   const already = state.stack?.[team] != null;
-  const rightName = !stopping && playerName(setup, team, right);
-  const leftName = !stopping && playerName(setup, team, 1 - right);
+  const rightName = !stopping && shortName(playerName(setup, team, right));
+  const leftName = !stopping && shortName(playerName(setup, team, 1 - right));
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-3" onClick={onCancel}>
       <div
@@ -196,7 +196,7 @@ export default function LiveScorer({ title, setup, state, stats, actions, onUndo
   // voice answers the instant the umpire taps (no-op with the device voice).
   useEffect(() => {
     if (muted || state.gameOver) return;
-    const team = (t) => setup.teams?.[t]?.name || `Team ${t}`;
+    const team = (t) => spokenTeam(setup, t);
     const next = [scoreCall(state, setup), 'Point.', 'Side out.', 'Second server.', 'Point. Switch ends.', 'Ten seconds.', 'Time. Players ready.', `Timeout, ${team('A')}.`, `Timeout, ${team('B')}.`];
     if (state.gamePoint) {
       const srv = state.servingTeam;
@@ -214,8 +214,8 @@ export default function LiveScorer({ title, setup, state, stats, actions, onUndo
   const timeoutOpen = last?.type === 'timeout' && last.at && timeoutClosedAt !== last.at && !state.gameOver;
   const faultLabel = !doubles || state.serverNumber === 2 ? 'Side out' : 'Server 2';
   const needsCall = !state.gameOver && calledAt !== state.eventCount;
-  const serverName = playerName(setup, state.servingTeam, state.serverPlayer);
-  const receiverName = playerName(setup, state.receivingTeam, state.receiverPlayer);
+  const serverName = shortName(playerName(setup, state.servingTeam, state.serverPlayer));
+  const receiverName = shortName(playerName(setup, state.receivingTeam, state.receiverPlayer));
   const callScore = () => {
     announce(scoreCall(state, setup));
     setCalledAt(state.eventCount);
@@ -250,7 +250,7 @@ export default function LiveScorer({ title, setup, state, stats, actions, onUndo
             {Math.max(state.score.A, state.score.B)}–{Math.min(state.score.A, state.score.B)}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-[14px] font-extrabold text-white">
-            <Trophy size={16} className="shrink-0 text-[#e4f14a]" /> <span className="truncate">{setup.teams[state.winner].name} wins</span>
+            <Trophy size={16} className="shrink-0 text-[#e4f14a]" /> <span className="truncate">{teamLabel(setup, state.winner)} wins</span>
           </span>
         </div>
       ) : (
@@ -374,7 +374,7 @@ export default function LiveScorer({ title, setup, state, stats, actions, onUndo
         </div>
       )}
 
-      {timeoutOpen && <TimeoutTimer teamName={setup.teams[last.team].name} at={last.at} announce={announce} onDone={() => setTimeoutClosedAt(last.at)} />}
+      {timeoutOpen && <TimeoutTimer teamName={teamLabel(setup, last.team)} at={last.at} announce={announce} onDone={() => setTimeoutClosedAt(last.at)} />}
 
       {pendingStack && (
         <StackConfirm
