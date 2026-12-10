@@ -340,7 +340,9 @@ export function spokenScore(state, setup) {
   const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
   const parts = [cap(numberWord(state.score[srv])), numberWord(state.score[other(srv)])];
   if (setup.type === 'doubles') parts.push(numberWord(state.serverNumber));
-  return parts.join(', ');
+  // Each number is its own beat ("Two. Four. One."): run together with
+  // commas, the human voice swallowed the server number at the end.
+  return parts.map((w, i) => (i ? cap(w) : w)).join('. ');
 }
 
 // Said the moment the umpire taps (Point, Fault, a tool). The score itself is
@@ -365,7 +367,7 @@ export function spokenCall(state, setup) {
   return text;
 }
 
-// The umpire's call before a serve: "One, two, one. Serve."
+// The umpire's call before a serve: "One. Two. One. Serve."
 export function scoreCall(state, setup) {
   if (state.gameOver) return spokenCall(state, setup);
   return `${spokenScore(state, setup)}.${state.gamePoint ? ' Game point.' : ''} Serve.`;

@@ -25,7 +25,7 @@ export default function ScorerSetup({ initial, lockTeams = false, lockedRules = 
     ? humanChoice(activeHuman)
     : (voices.find((v) => v.voiceURI === voiceId) || voices[0])?.voiceURI || '';
   const doubles = setup.type === 'doubles';
-  const opening = doubles ? 'Zero, zero, two. Serve.' : 'Zero, zero. Serve.';
+  const opening = doubles ? 'Zero. Zero. Two. Serve.' : 'Zero. Zero. Serve.';
 
   // Get the first calls of the game ready while the umpire fills this in.
   useEffect(() => {

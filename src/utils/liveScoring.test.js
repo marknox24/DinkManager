@@ -195,9 +195,10 @@ test('spoken calls', () => {
 });
 
 test('score call before each serve', () => {
-  assert.equal(scoreCall(replay(named, []), named), 'Zero, zero, two. Serve.');
-  assert.equal(scoreCall(replay(named, R('BAA')), named), 'Zero, zero, one. Serve.');
-  assert.equal(scoreCall(replay(named, R('AAAAAAAAAA')), named), 'Ten, zero, two. Game point. Serve.');
+  assert.equal(scoreCall(replay(named, []), named), 'Zero. Zero. Two. Serve.');
+  assert.equal(scoreCall(replay(named, R('BAA')), named), 'Zero. Zero. One. Serve.');
+  assert.equal(scoreCall(replay(named, R('AAAAAAAAAA')), named), 'Ten. Zero. Two. Game point. Serve.');
+  assert.equal(scoreCall(replay({ ...named, type: 'singles' }, R('AB')), { ...named, type: 'singles' }), 'Zero. One. Serve.');
 });
 
 test('stacking only changes where the team plays, never the serve order', () => {
