@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Anchor, ClipboardCheck, Play, Volume2 } from 'lucide-react';
 import { DEFAULT_SETUP, replay, teamLabel } from '../../utils/liveScoring';
+import { UMPIRE_WIN_BY, winByLabel } from '../../utils/umpirePhone';
 import CourtDiagram from './CourtDiagram';
 import { TEAM_STYLE } from './teamStyle';
 import { canSpeak, currentHumanVoice, humanChoice, prefetchCalls, readVoiceId, saveVoice, speak, useHumanVoices, useVoices } from './useAnnouncer';
@@ -149,14 +150,30 @@ export default function ScorerSetup({ initial, lockTeams = false, lockedRules = 
             </button>
           ))}
         </div>
-        <p className="mt-1.5 text-xs text-ink-500">Win by 2 · side-out scoring</p>
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">Winning point</p>
+        <div className="flex gap-1 rounded-xl bg-ink-100 p-1">
+          {UMPIRE_WIN_BY.map((w) => (
+            <button key={w} type="button" className={segBtn((setup.winBy ?? 1) === w)} onClick={() => setSetup((s) => ({ ...s, winBy: w }))}>
+              {winByLabel(w)}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-ink-500">
+          {(setup.winBy ?? 1) === 2
+            ? `Keep playing until one team leads by 2 (${setup.target}-${setup.target - 2}, ${setup.target + 1}-${setup.target - 1}…)`
+            : `First to ${setup.target} wins, even ${setup.target}-${setup.target - 1}`}{' '}
+          · side-out scoring
+        </p>
       </div>
 
       <div>
         <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">Timeouts per team</p>
         <div className="flex gap-1 rounded-xl bg-ink-100 p-1">
           {[0, 1, 2, 3].map((n) => (
-            <button key={n} type="button" className={segBtn((setup.timeouts ?? 2) === n)} onClick={() => setSetup((s) => ({ ...s, timeouts: n }))}>
+            <button key={n} type="button" className={segBtn((setup.timeouts ?? 0) === n)} onClick={() => setSetup((s) => ({ ...s, timeouts: n }))}>
               {n}
             </button>
           ))}

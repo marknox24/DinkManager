@@ -82,13 +82,15 @@ test('base64UrlToBytes', async () => {
 test('umpireRulesFor picks pool or knockout and cleans values', async () => {
   const { umpireRulesFor, cleanUmpireRules, umpireRulesLabel } = await import('./umpirePhone.js');
   const s = { pool: { target: 11, timeouts: 2 }, knockout: { target: 15, timeouts: 1 } };
-  assert.deepEqual(umpireRulesFor(s, 'pool'), { target: 11, timeouts: 2, fromOrganizer: true });
-  assert.deepEqual(umpireRulesFor(s, 'playoff'), { target: 15, timeouts: 1, fromOrganizer: true });
-  assert.deepEqual(umpireRulesFor(null, 'playoff'), { target: 11, timeouts: 2, fromOrganizer: false });
-  assert.deepEqual(umpireRulesFor({ pool: { target: 11 } }, 'playoff'), { target: 11, timeouts: 2, fromOrganizer: false });
-  assert.deepEqual(cleanUmpireRules({ target: 99, timeouts: 0 }), { target: 11, timeouts: 0 });
-  assert.equal(umpireRulesLabel({ target: 15, timeouts: 1 }), 'Game to 15 · win by 2 · 1 timeout per team');
-  assert.equal(umpireRulesLabel({ target: 11, timeouts: 0 }), 'Game to 11 · win by 2 · no timeouts');
+  // Saved before the winning-point choice existed: stays win by 2.
+  assert.deepEqual(umpireRulesFor(s, 'pool'), { target: 11, timeouts: 2, winBy: 2, fromOrganizer: true });
+  assert.deepEqual(umpireRulesFor(s, 'playoff'), { target: 15, timeouts: 1, winBy: 2, fromOrganizer: true });
+  assert.deepEqual(umpireRulesFor({ pool: { target: 11, timeouts: 0, winBy: 1 } }, 'pool'), { target: 11, timeouts: 0, winBy: 1, fromOrganizer: true });
+  assert.deepEqual(umpireRulesFor(null, 'playoff'), { target: 11, timeouts: 0, winBy: 1, fromOrganizer: false });
+  assert.deepEqual(umpireRulesFor({ pool: { target: 11 } }, 'playoff'), { target: 11, timeouts: 0, winBy: 1, fromOrganizer: false });
+  assert.deepEqual(cleanUmpireRules({ target: 99, timeouts: 0, winBy: 2 }), { target: 11, timeouts: 0, winBy: 2 });
+  assert.equal(umpireRulesLabel({ target: 15, timeouts: 1, winBy: 2 }), 'Game to 15 · slide 2 · 1 timeout per team');
+  assert.equal(umpireRulesLabel({ target: 11, timeouts: 0, winBy: 1 }), 'Game to 11 · sudden death · no timeouts');
 });
 
 test('formatClock', async () => {

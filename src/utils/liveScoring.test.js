@@ -2,8 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replay, serveStats, formatCall, isGameOver, DEFAULT_SETUP } from './liveScoring.js';
 
-const doubles = { ...DEFAULT_SETUP, type: 'doubles', firstServer: 'A', startRight: { A: 0, B: 0 } };
-const singles = { ...DEFAULT_SETUP, type: 'singles', firstServer: 'A' };
+// These fixtures play win by 2 with 2 timeouts (the defaults are now sudden
+// death and no timeouts; see the sudden death test below).
+const doubles = { ...DEFAULT_SETUP, winBy: 2, timeouts: 2, type: 'doubles', firstServer: 'A', startRight: { A: 0, B: 0 } };
+const singles = { ...DEFAULT_SETUP, winBy: 2, timeouts: 2, type: 'singles', firstServer: 'A' };
+
+test('defaults: game to 11, sudden death, no timeouts', () => {
+  assert.equal(DEFAULT_SETUP.target, 11);
+  assert.equal(DEFAULT_SETUP.winBy, 1);
+  assert.equal(DEFAULT_SETUP.timeouts, 0);
+});
 const R = (str) => str.split('').map((w) => ({ winner: w }));
 
 test('doubles opens at 0-0-2 with the right-court player serving', () => {
@@ -234,4 +242,21 @@ test('first names keep long tournament names short on a phone', () => {
   assert.equal(teamLabel({ type: 'singles', teams: { A: { name: 'Dane Mansing', players: ['Dane Mansing'] } } }, 'A'), 'Dane');
   assert.equal(teamLabel({ teams: { A: { name: '', players: [] } } }, 'A'), 'Team A');
   assert.equal(spokenCall(replay(t, [{ type: 'timeout', team: 'A' }]), t), 'Timeout, Eugenio and Cee-Jay.');
+});
+
+test('sudden death ends at the target; slide 2 needs a 2-point lead', () => {
+  const sd = { ...named, type: 'singles', target: 11, winBy: 1 };
+  const s2 = { ...sd, winBy: 2 };
+  // A wins 10 serving points, B side-outs and wins 10, then A side-outs and serves.
+  const to1010 = [...R('AAAAAAAAAA'), ...R('BBBBBBBBBBB'), ...R('A')];
+  const a = replay(sd, [...to1010]);
+  assert.deepEqual(a.score, { A: 10, B: 10 });
+  assert.equal(a.gamePoint, true);
+  const sdEnd = replay(sd, [...to1010, ...R('A')]);
+  assert.equal(sdEnd.gameOver, true);
+  assert.equal(sdEnd.winner, 'A');
+  const s2Mid = replay(s2, [...to1010, ...R('A')]);
+  assert.equal(s2Mid.gameOver, false);
+  assert.deepEqual(s2Mid.score, { A: 11, B: 10 });
+  assert.equal(replay(s2, [...to1010, ...R('AA')]).gameOver, true);
 });

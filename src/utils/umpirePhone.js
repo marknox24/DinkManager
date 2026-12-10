@@ -155,15 +155,24 @@ export function base64UrlToBytes(b64) {
 
 // Match settings the organizer sets per category for umpire phones
 // (categories.umpire_settings). Knockout = playoff brackets; everything else
-// is pool play. Missing or odd values fall back to game to 11, 2 timeouts.
+// is pool play. Missing or odd values fall back to game to 11, sudden
+// death, no timeouts.
 export const UMPIRE_TARGETS = [11, 15, 21];
 export const UMPIRE_TIMEOUTS = [0, 1, 2, 3];
-export const DEFAULT_UMPIRE_RULES = { target: 11, timeouts: 2 };
+// How a game is won: 1 = sudden death (first to the target wins, 11-10 ends
+// it), 2 = slide 2 (keep playing until one team leads by 2).
+export const UMPIRE_WIN_BY = [1, 2];
+export const winByLabel = (winBy) => (winBy === 2 ? 'Slide 2' : 'Sudden death');
+export const DEFAULT_UMPIRE_RULES = { target: 11, timeouts: 0, winBy: 1 };
 
 export function cleanUmpireRules(rules) {
+  // Rules saved before the winning-point choice existed were always win by 2:
+  // keep those on Slide 2 so a running event doesn't change mid-way.
+  const savedBefore = rules && typeof rules === 'object' && rules.winBy === undefined;
   return {
     target: UMPIRE_TARGETS.includes(rules?.target) ? rules.target : DEFAULT_UMPIRE_RULES.target,
     timeouts: UMPIRE_TIMEOUTS.includes(rules?.timeouts) ? rules.timeouts : DEFAULT_UMPIRE_RULES.timeouts,
+    winBy: UMPIRE_WIN_BY.includes(rules?.winBy) ? rules.winBy : savedBefore ? 2 : DEFAULT_UMPIRE_RULES.winBy,
   };
 }
 
@@ -176,7 +185,7 @@ export function umpireRulesFor(settings, bracketKind) {
 }
 
 export const umpireRulesLabel = (rules) =>
-  `Game to ${rules.target} · win by 2 · ${rules.timeouts === 0 ? 'no timeouts' : `${rules.timeouts} timeout${rules.timeouts === 1 ? '' : 's'} per team`}`;
+  `Game to ${rules.target} · ${winByLabel(rules.winBy).toLowerCase()} · ${rules.timeouts === 0 ? 'no timeouts' : `${rules.timeouts} timeout${rules.timeouts === 1 ? '' : 's'} per team`}`;
 
 // Umpire breaks. Planned minutes match umpire_set_away in the SQL.
 export const AWAY_REASONS = [

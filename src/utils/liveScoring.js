@@ -35,7 +35,8 @@ export const other = (team) => (team === 'A' ? 'B' : 'A');
 export const DEFAULT_SETUP = {
   type: 'doubles',
   target: 11,
-  winBy: 2,
+  // 1 = sudden death (first to the target wins), 2 = slide 2 (win by 2).
+  winBy: 1,
   teams: {
     A: { name: 'Team A', players: ['Player 1', 'Player 2'] },
     B: { name: 'Team B', players: ['Player 3', 'Player 4'] },
@@ -43,7 +44,7 @@ export const DEFAULT_SETUP = {
   firstServer: 'A',
   // Index (0/1) of the player starting in the right court, per team.
   startRight: { A: 0, B: 0 },
-  timeouts: 2,
+  timeouts: 0,
 };
 
 export const eventType = (e) => e?.type || 'rally';

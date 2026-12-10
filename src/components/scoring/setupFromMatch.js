@@ -12,8 +12,8 @@ export function setupFromMatch(match, rules = null) {
   return {
     type: doubles ? 'doubles' : 'singles',
     target: rules?.target ?? 11,
-    winBy: 2,
-    timeouts: rules?.timeouts ?? 2,
+    winBy: rules?.winBy ?? 1,
+    timeouts: rules?.timeouts ?? 0,
     teams: { A: team(match.team_a), B: team(match.team_b) },
     firstServer: 'A',
     startRight: { A: 0, B: 0 },

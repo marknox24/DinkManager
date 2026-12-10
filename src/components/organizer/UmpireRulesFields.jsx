@@ -1,5 +1,5 @@
 import { Smartphone } from 'lucide-react';
-import { MEDICAL_OPTIONS, UMPIRE_TARGETS, UMPIRE_TIMEOUTS, cleanUmpireRules, medicalMinutesFor } from '../../utils/umpirePhone';
+import { MEDICAL_OPTIONS, UMPIRE_TARGETS, UMPIRE_TIMEOUTS, UMPIRE_WIN_BY, cleanUmpireRules, medicalMinutesFor, winByLabel } from '../../utils/umpirePhone';
 
 const seg = (on) =>
   `min-w-0 flex-1 rounded-lg px-2 py-1.5 text-xs font-bold transition-colors duration-150 ${on ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-700'}`;
@@ -26,6 +26,7 @@ function StageRow({ title, rules, onChange }) {
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <Picker label="Game to" options={UMPIRE_TARGETS} value={rules.target} onChange={(target) => onChange({ ...rules, target })} />
         <Picker label="Timeouts per team" options={UMPIRE_TIMEOUTS} value={rules.timeouts} onChange={(timeouts) => onChange({ ...rules, timeouts })} />
+        <Picker label="Winning point" options={UMPIRE_WIN_BY} value={rules.winBy} onChange={(winBy) => onChange({ ...rules, winBy })} format={winByLabel} />
       </div>
     </div>
   );
@@ -34,7 +35,8 @@ function StageRow({ title, rules, onChange }) {
 // What the umpire phones play to in this category (categories.umpire_settings):
 // set once here, so umpires only check the serve order and start. Round
 // robin categories get separate pool / knockout rules; other formats one
-// setting used for every match. Always win by 2.
+// setting used for every match. Sudden death (first to the target) unless
+// the organizer picks Slide 2 (win by 2).
 export default function UmpireRulesFields({ value, onChange, hasKnockout }) {
   const pool = cleanUmpireRules(value?.pool);
   const knockout = cleanUmpireRules(value?.knockout ?? value?.pool);
@@ -49,7 +51,7 @@ export default function UmpireRulesFields({ value, onChange, hasKnockout }) {
         <Smartphone size={15} className="mt-0.5 shrink-0 text-brand-600" />
         <div>
           <div className="text-xs font-bold text-ink-700">Umpire phone match settings</div>
-          <div className="text-[11px] text-ink-500">The umpire&rsquo;s phone uses these automatically. Win by 2, side-out scoring.</div>
+          <div className="text-[11px] text-ink-500">The umpire&rsquo;s phone uses these automatically. Side-out scoring. Sudden death: first to the target wins. Slide 2: win by 2.</div>
         </div>
       </div>
       {hasKnockout ? (
