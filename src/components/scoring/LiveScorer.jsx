@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, BarChart3, Check, Megaphone, RotateCcw, Smartphone, Timer, Trophy, Undo2, Volume2, VolumeX, X } from 'lucide-react';
-import { playerName, scoreCall, spokenCall, spokenScore } from '../../utils/liveScoring';
+import { numberWord, other, playerName, scoreCall, spokenCall, spokenScore } from '../../utils/liveScoring';
 import { StatsTable } from './ScoreSummary';
 import { TEAM_STYLE } from './teamStyle';
 import { useWakeLock } from './useLiveScore';
-import { useAnnouncer } from './useAnnouncer';
+import { prefetchCalls, useAnnouncer } from './useAnnouncer';
 import { usePortrait, unlockLandscape } from './useLandscape';
 import CourtDiagram from './CourtDiagram';
 import TimeoutTimer from './TimeoutTimer';
@@ -191,6 +191,19 @@ export default function LiveScorer({ title, setup, state, stats, actions, onUndo
     // Stacking doesn't change the score, so an already-called score stays called.
     else if (state.lastEvent?.type === 'stack') setCalledAt((c) => (c === prev ? state.eventCount : c));
   }, [state, setup, announce]);
+
+  // While a rally is played, fetch the calls that can come next, so a human
+  // voice answers the instant the umpire taps (no-op with the device voice).
+  useEffect(() => {
+    if (muted || state.gameOver) return;
+    const team = (t) => setup.teams?.[t]?.name || `Team ${t}`;
+    const next = [scoreCall(state, setup), 'Point.', 'Side out.', 'Second server.', 'Point. Switch ends.', 'Ten seconds.', 'Time. Players ready.', `Timeout, ${team('A')}.`, `Timeout, ${team('B')}.`];
+    if (state.gamePoint) {
+      const srv = state.servingTeam;
+      next.push(`Game. ${team(srv)} wins, ${numberWord(state.score[srv] + 1)} to ${numberWord(state.score[other(srv)])}.`);
+    }
+    prefetchCalls(next);
+  }, [state, setup, muted]);
 
   useEffect(() => () => unlockLandscape(), []);
 

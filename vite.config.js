@@ -75,7 +75,7 @@ function versionFile() {
 // Local development only: Vite doesn't run the Vercel /api functions, so the
 // umpire phone's two (notify + manifest) are served here from the same
 // files. Production uses Vercel as usual.
-const DEV_API = ['notify-umpire', 'umpire-manifest']
+const DEV_API = ['notify-umpire', 'umpire-manifest', 'tts']
 function devApi() {
   return {
     name: 'dev-api',

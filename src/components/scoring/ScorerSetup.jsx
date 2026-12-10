@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Anchor, ClipboardCheck, Play, Volume2 } from 'lucide-react';
 import { DEFAULT_SETUP, replay } from '../../utils/liveScoring';
 import CourtDiagram from './CourtDiagram';
 import { TEAM_STYLE } from './teamStyle';
-import { canSpeak, readVoiceId, saveVoice, speak, useVoices } from './useAnnouncer';
+import { canSpeak, currentHumanVoice, humanChoice, prefetchCalls, readVoiceId, saveVoice, speak, useHumanVoices, useVoices } from './useAnnouncer';
 
 const segBtn = (on) =>
   `flex-1 rounded-lg px-3 py-2 text-sm font-bold transition ${on ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-700'}`;
@@ -17,9 +17,20 @@ const input =
 export default function ScorerSetup({ initial, lockTeams = false, lockedRules = null, onStart, onCancel, startLabel = 'Start game' }) {
   const [setup, setSetup] = useState(() => structuredClone(initial || DEFAULT_SETUP));
   const voices = useVoices();
+  const humanVoices = useHumanVoices();
   const [voiceId, setVoiceId] = useState(readVoiceId);
-  const chosenVoice = voices.find((v) => v.voiceURI === voiceId) || voices[0];
+  // What the picker shows: the human voice in use, else the device voice.
+  const activeHuman = currentHumanVoice();
+  const selectedValue = activeHuman
+    ? humanChoice(activeHuman)
+    : (voices.find((v) => v.voiceURI === voiceId) || voices[0])?.voiceURI || '';
   const doubles = setup.type === 'doubles';
+  const opening = doubles ? 'Zero, zero, two. Serve.' : 'Zero, zero. Serve.';
+
+  // Get the first calls of the game ready while the umpire fills this in.
+  useEffect(() => {
+    prefetchCalls(['Players ready.', `Players ready. ${opening}`, opening, 'Point.', 'Side out.', 'Second server.']);
+  }, [activeHuman, humanVoices.length, opening]);
 
   const setTeam = (team, patch) => setSetup((s) => ({ ...s, teams: { ...s.teams, [team]: { ...s.teams[team], ...patch } } }));
   const setPlayer = (team, idx, name) =>
@@ -164,34 +175,50 @@ export default function ScorerSetup({ initial, lockTeams = false, lockedRules = 
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {voices.length > 0 && (
+            {(humanVoices.length > 0 || voices.length > 0) && (
               <select
-                value={chosenVoice?.voiceURI || ''}
+                value={selectedValue}
                 onChange={(e) => {
                   setVoiceId(e.target.value);
                   saveVoice(e.target.value);
-                  speak('Zero, zero, two. Serve.');
+                  speak(opening, { wait: 8000 });
                 }}
                 className="min-h-11 min-w-0 flex-1 rounded-lg border border-ink-200 bg-white px-2 text-[14px] text-ink-900"
                 aria-label="Voice"
               >
-                {voices.map((v) => (
-                  <option key={v.voiceURI} value={v.voiceURI}>
-                    {v.name} ({v.lang})
-                  </option>
-                ))}
+                {humanVoices.length > 0 && (
+                  <optgroup label="Human voices (need internet)">
+                    {humanVoices.map((v) => (
+                      <option key={v.id} value={humanChoice(v.id)}>
+                        {v.name}
+                        {v.gender || v.note ? ` · ${[v.gender, v.note].filter(Boolean).join(', ')}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {voices.length > 0 && (
+                  <optgroup label={humanVoices.length > 0 ? 'This device (works offline)' : 'Voice'}>
+                    {voices.map((v) => (
+                      <option key={v.voiceURI} value={v.voiceURI}>
+                        {v.name} ({v.lang})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             )}
             <button
               type="button"
-              onClick={() => speak('Players ready. Zero, zero, two. Serve.')}
+              onClick={() => speak(`Players ready. ${opening}`, { wait: 8000 })}
               className="min-h-11 shrink-0 rounded-full border border-ink-200 px-3 text-xs font-bold text-ink-700 active:scale-[0.97]"
             >
               Test speaker
             </button>
           </div>
           <p className="text-[11px] leading-snug text-ink-400">
-            For the most natural voice, download a "Premium" or "Enhanced" voice in your device settings (Accessibility › Spoken Content), then pick it here.
+            {humanVoices.length > 0
+              ? 'Human voices sound like a real umpire. If the wifi drops, calls switch to this device\'s voice until it\'s back.'
+              : 'For the most natural voice, download a "Premium" or "Enhanced" voice in your device settings (Accessibility › Spoken Content), then pick it here.'}
           </p>
         </div>
       )}

@@ -7,6 +7,7 @@ import LiveScorer from '../../components/scoring/LiveScorer';
 import { setupFromMatch } from '../../components/scoring/setupFromMatch';
 import { useLiveScore, matchScoreKey, useWakeLock } from '../../components/scoring/useLiveScore';
 import { announceNow } from '../../components/scoring/useAnnouncer';
+import { setVoiceAuth } from '../../components/scoring/humanVoice';
 import SignaturePad from '../../components/umpire/SignaturePad';
 import MatchAlerts from '../../components/umpire/MatchAlerts';
 import { AwayScreen, TakeBreak } from '../../components/umpire/AwayPanel';
@@ -355,6 +356,14 @@ export default function UmpirePhonePage() {
   const requests = mergeHelpRequests(info?.requests ?? [], help.queue);
   const hasOpenRequest = requests.some((r) => !r.resolved_at);
   const [helpOpen, setHelpOpen] = useState(false);
+
+  // The phone has no login, so its session key is what lets it ask the
+  // server for new human-voice calls.
+  const sessionKeyValue = session?.session || null;
+  useEffect(() => {
+    setVoiceAuth(sessionKeyValue ? () => `umpire:${sessionKeyValue}` : null);
+    return () => setVoiceAuth(null);
+  }, [sessionKeyValue]);
 
   // Added to the Home Screen, this page must reopen as this umpire's link,
   // not the organizer dashboard the site's main manifest opens.
