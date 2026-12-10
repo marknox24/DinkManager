@@ -76,22 +76,30 @@ export default async function handler(req, res) {
   if (!text) return sendError(res, 400, 'text not allowed');
   if (!(await isAllowed(cfg, req.headers['x-dm-voice']))) return sendError(res, 401, 'sign in first');
 
+  // The free plan allows 2 requests at a time for the whole account, so with
+  // several umpire phones a request can be told "busy" (429); waiting a
+  // moment and asking again almost always works.
   let upstream;
-  try {
-    upstream = await fetch(`${cfg.base}/v1/text-to-speech/${voice.id}?output_format=mp3_44100_64`, {
-      method: 'POST',
-      headers: { 'xi-api-key': cfg.key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: JSON.stringify({
-        text,
-        model_id: cfg.model,
-        // A little less "stable" than the default gives a livelier, more
-        // human read; speaker boost keeps it clear through a cheap speaker.
-        voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true, speed: 1.05 },
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch {
-    return sendError(res, 504, 'voice service did not answer');
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      upstream = await fetch(`${cfg.base}/v1/text-to-speech/${voice.id}?output_format=mp3_44100_64`, {
+        method: 'POST',
+        headers: { 'xi-api-key': cfg.key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+        body: JSON.stringify({
+          text,
+          model_id: cfg.model,
+          // A little less "stable" than the default gives a livelier, more
+          // human read; speaker boost keeps it clear through a cheap speaker.
+          voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.3, use_speaker_boost: true, speed: 1.05 },
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      return sendError(res, 504, 'voice service did not answer');
+    }
+    if (upstream.status !== 429 || attempt === 4) break;
+    await upstream.arrayBuffer().catch(() => null);
+    await new Promise((r) => setTimeout(r, 300 * (attempt + 1) + Math.random() * 300));
   }
   if (!upstream.ok) {
     const detail = await upstream.text().catch(() => '');

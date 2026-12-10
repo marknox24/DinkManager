@@ -110,22 +110,64 @@ async function load(voice, text) {
   });
 }
 
-function clip(voice, text) {
-  const key = `${voice}|${text}`;
-  let p = clips.get(key);
-  if (p) {
-    clips.delete(key); // move to the newest end
-    clips.set(key, p);
-    return p;
+// The free ElevenLabs plan allows only 2 requests at a time for the whole
+// account, so each device asks for one clip at a time. The call needed right
+// now jumps to the front of the line; prefetches wait their turn, and old
+// prefetches that never started are dropped so the line stays short.
+const MAX_ACTIVE = 1;
+const MAX_QUEUE = 12;
+const queue = []; // jobs not started yet
+let active = 0;
+
+function pump() {
+  while (active < MAX_ACTIVE && queue.length) {
+    const job = queue.shift();
+    active += 1;
+    job.run().finally(() => {
+      active -= 1;
+      pump();
+    });
   }
-  p = load(voice, text).catch(() => null);
-  // A failed clip is forgotten so it can be fetched again later.
-  p.then((b) => {
-    if (!b && clips.get(key) === p) clips.delete(key);
+}
+
+function clip(voice, text, urgent = false) {
+  const key = `${voice}|${text}`;
+  const hit = clips.get(key);
+  if (hit) {
+    clips.delete(key); // move to the newest end
+    clips.set(key, hit);
+    const at = queue.indexOf(hit.job);
+    if (urgent && at > 0) {
+      queue.splice(at, 1);
+      queue.unshift(hit.job);
+    }
+    return hit.promise;
+  }
+  let done;
+  const promise = new Promise((resolve) => {
+    done = resolve;
   });
-  clips.set(key, p);
+  const entry = { promise, job: null };
+  entry.job = {
+    urgent,
+    run: () => load(voice, text).catch(() => null).then(done),
+    drop: () => done(null),
+  };
+  // A failed or dropped clip is forgotten so it can be fetched again later.
+  promise.then((b) => {
+    if (!b && clips.get(key) === entry) clips.delete(key);
+  });
+  clips.set(key, entry);
   while (clips.size > MAX_CLIPS) clips.delete(clips.keys().next().value);
-  return p;
+  if (urgent) queue.unshift(entry.job);
+  else queue.push(entry.job);
+  while (queue.length > MAX_QUEUE) {
+    const i = queue.findIndex((j) => !j.urgent);
+    if (i === -1) break;
+    queue.splice(i, 1)[0].drop();
+  }
+  pump();
+  return promise;
 }
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -159,7 +201,7 @@ export async function playHuman(voice, text, { wait = WAIT_MS } = {}) {
   const clean = cleanTtsText(text);
   const c = audioContext();
   if (!voice || !clean || !c || !online()) return false;
-  const buffer = await Promise.race([clip(voice, clean), new Promise((r) => setTimeout(() => r(undefined), wait))]);
+  const buffer = await Promise.race([clip(voice, clean, true), new Promise((r) => setTimeout(() => r(undefined), wait))]);
   if (token !== playToken) return true; // a newer call took over; stay quiet
   if (!buffer) return false;
   if (c.state === 'suspended') await c.resume().catch(() => {});
