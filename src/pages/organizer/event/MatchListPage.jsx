@@ -132,6 +132,8 @@ export default function MatchListPage() {
   const [generating, setGenerating] = useState(false);
   // Generate always goes through the Matchlist Preview first.
   const [generatePreviewOpen, setGeneratePreviewOpen] = useState(false);
+  // True when the preview was opened from "Set match order" (order panel first).
+  const [orderFocus, setOrderFocus] = useState(false);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [courtPlanOpen, setCourtPlanOpen] = useState(false);
   const [generatingStage, setGeneratingStage] = useState(null);
@@ -521,6 +523,58 @@ export default function MatchListPage() {
   const hasPlayedMatches = matches.some((m) => m.started_at || m.score_a != null || m.score_b != null || m.status === 'in_progress');
   const reloadAfterRegenerate = () => Promise.all([reloadCategoryData(), loadLiveMatches(), loadBracketProgress(), loadPlayoffStatus()]);
 
+  // Custom match order: plain round robin only (fixed-sequence formats keep
+  // theirs). Before generating it's picked in the preview; after, the list
+  // can be rebuilt with a new order only while nothing has been played.
+  const canSetMatchOrder = Boolean(activeCategory) && can('matchlist') && /round robin/i.test(activeCategory.format || '') && !getCustomFormat(activeCategory.format);
+  const customOrderSizes = Object.keys(activeCategory?.match_sequences || {})
+    .map(Number)
+    .sort((a, b) => a - b);
+  const matchOrderSummary = customOrderSizes.length ? `Custom (${customOrderSizes.map((n) => `${n}-team`).join(', ')})` : 'Automatic';
+  const rememberOrder = (sequences) => {
+    const clean = sequences && Object.keys(sequences).length ? sequences : null;
+    setCategories((prev) => prev.map((c) => (c.id === activeCategory.id ? { ...c, match_sequences: clean } : c)));
+  };
+  const openMatchOrder = () => {
+    if (blockIfLocked()) return;
+    setOrderFocus(true);
+    setGeneratePreviewOpen(true);
+  };
+  const closeGeneratePreview = () => {
+    setGeneratePreviewOpen(false);
+    setOrderFocus(false);
+  };
+
+  const handleRebuildWithOrder = async ({ sequences }) => {
+    if (blockIfLocked() || blockIfOffline()) return;
+    const ok = await confirm({
+      title: `Rebuild ${activeCategory.name} with this order?`,
+      message: `This deletes all ${matches.length} ${matches.length === 1 ? 'match' : 'matches'} in this category and builds them again in the new order, with new match codes. Score sheets already printed for this category won't match the new list.`,
+      confirmLabel: 'Delete and rebuild',
+    });
+    if (!ok) return;
+    setGenerating(true);
+    try {
+      await resetCategoryMatchlist(activeCategory.id);
+    } catch (e) {
+      pushToast(e.message, 'error');
+      setGenerating(false);
+      return;
+    }
+    try {
+      await generateRoundRobinMatchList(activeCategory.id, { sequences });
+      rememberOrder(sequences);
+      pushToast('Match list rebuilt with the new order', 'success');
+      closeGeneratePreview();
+    } catch (e) {
+      pushToast(`The old match list was deleted, but building the new one failed: ${e.message} Use Preview & generate to try again.`, 'error');
+      closeGeneratePreview();
+    } finally {
+      setGenerating(false);
+    }
+    await reloadAfterRegenerate();
+  };
+
   const openRegenerate = () => {
     if (blockIfLocked() || blockIfOffline()) return;
     setRegenerateOpen(true);
@@ -581,6 +635,7 @@ export default function MatchListPage() {
     try {
       if (isRoundRobinFormat(activeCategory.format)) {
         await generateRoundRobinMatchList(activeCategory.id, { sequences: options.sequences });
+        if (options.sequences !== undefined) rememberOrder(options.sequences);
         pushToast('Match list generated', 'success');
       } else if (isSingleElimFormat(activeCategory.format)) {
         const { byes } = await generateSingleEliminationRound1(activeCategory.id);
@@ -589,7 +644,7 @@ export default function MatchListPage() {
           'success'
         );
       }
-      setGeneratePreviewOpen(false);
+      closeGeneratePreview();
       await reloadCategoryData();
     } catch (e) {
       pushToast(e.message, 'error');
@@ -1025,6 +1080,20 @@ export default function MatchListPage() {
             </div>
           )}
 
+          {brackets.length > 0 && canSetMatchOrder && (
+            <div className="-mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-500">
+              <span className="font-bold text-ink-700">Match order:</span>
+              <span>{matchOrderSummary}</span>
+              {hasPlayedMatches ? (
+                <span className="text-ink-400">· locked once matches are played</span>
+              ) : (
+                <button type="button" onClick={openMatchOrder} className="inline-flex items-center gap-1 font-bold text-brand-600 hover:underline">
+                  <ListOrdered size={12} /> {customOrderSizes.length ? 'Change match order' : 'Set match order manually'}
+                </button>
+              )}
+            </div>
+          )}
+
           {bracketProgress.length > 0 && (
             <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1143,6 +1212,15 @@ export default function MatchListPage() {
                   >
                     <Sparkles size={14} /> {generating ? 'Generating…' : isRoundRobinFormat(activeCategory.format) ? 'Preview & generate match list' : 'Preview & generate Round 1'}
                   </button>
+                  {canSetMatchOrder && (
+                    <button
+                      onClick={openMatchOrder}
+                      disabled={generating}
+                      className="ml-2 mt-4 inline-flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-5 py-2.5 text-sm font-bold text-ink-700 transition hover:border-brand-300 hover:text-brand-700 active:scale-[0.97] disabled:opacity-50"
+                    >
+                      <ListOrdered size={14} /> Set match order
+                    </button>
+                  )}
                 </>
               ) : (
                 <p className="text-sm text-ink-500">
@@ -1522,7 +1600,9 @@ export default function MatchListPage() {
           onCategoryChange={(patch) => setCategories((prev) => prev.map((c) => (c.id === activeCategory.id ? { ...c, ...patch } : c)))}
           generating={generating}
           onGenerate={handleGenerate}
-          onClose={() => setGeneratePreviewOpen(false)}
+          focusOrder={orderFocus}
+          onRebuild={orderFocus && matches.length > 0 && !hasPlayedMatches ? handleRebuildWithOrder : undefined}
+          onClose={closeGeneratePreview}
         />
       )}
 
