@@ -7,7 +7,7 @@ const FAQS = [
   { q: 'Can I try the platform for free?', a: 'Yes. The Free Trial plan lets you run a small tournament — 1 category, up to 10 players/pairs, 1 court — at no cost.' },
   { q: 'What happens when I reach the Free Trial limits?', a: 'You’ll see a friendly prompt to upgrade to a paid plan that fits your tournament’s size. Nothing is deleted or locked without warning.' },
   { q: 'Can players register themselves?', a: 'Yes. Players browse open tournaments, pick a category, and register online without an organizer entering anything manually.' },
-  { q: 'Can I import players using CSV?', a: 'Yes, on Starter plans and above. Import your existing player list instead of entering everyone by hand.' },
+  { q: 'Can I import players using CSV?', a: 'Yes, on any paid plan. Import your existing player list instead of entering everyone by hand.' },
   { q: 'Can I create multiple categories?', a: 'Yes. Create as many categories as your plan allows — by skill level, age group, or format — within a single tournament.' },
   { q: 'Can I manage multiple courts?', a: 'Yes. Assign matches across as many courts as your plan supports, and the schedule keeps them all in sync.' },
   { q: 'Can I print score sheets?', a: 'Yes. Score sheets are generated per match and category, ready to print or fill in digitally.' },

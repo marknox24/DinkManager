@@ -76,7 +76,7 @@ export default function PricingPromptModal({ email, initialPlan, canStartTrial, 
   const info = plan ? PLAN_LIMITS[plan] : null;
 
   return (
-    <Modal open onClose={onClose} title={step === 'sent' ? 'Request sent' : 'Choose a plan for your event'} icon={Sparkles} maxWidth="max-w-2xl">
+    <Modal open onClose={onClose} title={step === 'sent' ? 'Request sent' : 'Choose a plan for your event'} icon={Sparkles} maxWidth="max-w-4xl">
       {step === 'sent' ? (
         <div className="flex flex-col items-center gap-3 py-4 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -98,7 +98,7 @@ export default function PricingPromptModal({ email, initialPlan, canStartTrial, 
           {step === 'choose' ? (
             <>
               <p className="text-sm text-ink-600">One payment covers one event. Pick the plan that fits your tournament — you can also explore first.</p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {PAID_PLAN_ORDER.map((key) => {
                   const p = PLAN_LIMITS[key];
                   const selected = key === plan;

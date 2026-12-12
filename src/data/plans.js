@@ -8,10 +8,11 @@
 // gets snapshotted onto events (Free Trial on creation, a paid plan by
 // activate_purchase() on approval) and recorded as the amount paid. Keep
 // the two in sync when changing a tier or a price.
-export const PLAN_ORDER = ['free', 'starter', 'pro', 'business'];
+export const PLAN_ORDER = ['free', 'mini', 'starter', 'pro', 'business'];
 
 export const PLAN_LIMITS = {
   free: { label: 'Free Trial', price: 0, categories: 1, playersPerCategory: 10, courts: 1, csvImport: false },
+  mini: { label: 'Mini Tournament', price: 399, categories: 3, playersPerCategory: 20, courts: 3, csvImport: true },
   starter: { label: 'Starter', price: 699, categories: 5, playersPerCategory: 30, courts: 4, csvImport: true },
   pro: { label: 'Pro', price: 899, categories: 10, playersPerCategory: 64, courts: 8, csvImport: true },
   // null = unlimited.

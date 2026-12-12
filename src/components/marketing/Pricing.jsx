@@ -23,6 +23,27 @@ const PLANS = [
     highlighted: false,
   },
   {
+    key: 'mini',
+    name: PLAN_LIMITS.mini.label,
+    price: `₱${PLAN_LIMITS.mini.price}`,
+    tagline: 'For club games and small cups.',
+    features: [
+      `Up to ${PLAN_LIMITS.mini.categories} categories`,
+      `Up to ${PLAN_LIMITS.mini.playersPerCategory} players/pairs per category`,
+      `Up to ${PLAN_LIMITS.mini.courts} courts`,
+      'CSV import',
+      'Player registration',
+      'Brackets & Round Robin',
+      'Match scheduling',
+      'Live scoring on umpire phones',
+      'Printable score sheets',
+      'Player dashboard',
+      'Announcements & results',
+    ],
+    cta: 'Choose Mini',
+    highlighted: false,
+  },
+  {
     key: 'starter',
     name: PLAN_LIMITS.starter.label,
     price: `₱${PLAN_LIMITS.starter.price}`,
@@ -35,6 +56,7 @@ const PLANS = [
       'Player registration',
       'Brackets & Round Robin',
       'Match scheduling',
+      'Live scoring on umpire phones',
       'Printable score sheets',
       'Player dashboard',
       'Announcements & results',
@@ -93,7 +115,7 @@ export default function Pricing() {
 
   return (
     <section id="pricing" className="bg-ink-50/40 py-24">
-      <div className="mx-auto max-w-6xl px-4">
+      <div className="mx-auto max-w-7xl px-4">
         <Reveal className="mx-auto mb-14 max-w-2xl text-center">
           <h2 className="font-display text-3xl font-bold text-ink-950 sm:text-4xl">
             Simple pricing.
@@ -103,7 +125,7 @@ export default function Pricing() {
           <p className="mt-3 text-ink-500">Create your tournament, choose your plan, and pay only for the event you're running.</p>
         </Reveal>
 
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {PLANS.map((plan, i) => (
             <Reveal key={plan.name} delay={i * 70}>
               <div

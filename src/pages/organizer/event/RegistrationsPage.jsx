@@ -706,7 +706,7 @@ export default function RegistrationsPage() {
             onClick={() =>
               canImport
                 ? setImportModalOpen(true)
-                : promptUpgrade('Excel import not included', `Importing players from Excel isn't included in the ${planLabel} plan. Upgrade this event to Starter or above to use it.`)
+                : promptUpgrade('Excel import not included', `Importing players from Excel isn't included in the ${planLabel} plan. Upgrade this event to any paid plan to use it.`)
             }
             disabled={categories.length === 0}
             title={canImport ? undefined : `Not included in ${planLabel}`}

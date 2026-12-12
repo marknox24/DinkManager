@@ -2052,7 +2052,7 @@ select cron.schedule('lock-ended-events', '0 * * * *', 'select lock_ended_events
 -- ----------------------------------------------------------------------------
 alter table events add column if not exists plan text not null default 'free';
 alter table events drop constraint if exists events_plan_check;
-alter table events add constraint events_plan_check check (plan in ('free', 'starter', 'pro', 'business'));
+alter table events add constraint events_plan_check check (plan in ('free', 'mini', 'starter', 'pro', 'business'));
 
 -- ----------------------------------------------------------------------------
 -- APP SETTINGS  (platform-wide, single row — currently just the one payment
@@ -2099,7 +2099,7 @@ create policy "app_settings_update_admin" on app_settings for update
 create table if not exists subscription_requests (
   id uuid primary key default gen_random_uuid(),
   email text not null,
-  plan text not null check (plan in ('starter', 'pro', 'business')),
+  plan text not null check (plan in ('mini', 'starter', 'pro', 'business')),
   screenshot_path text not null,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   admin_note text,
@@ -2110,6 +2110,9 @@ create table if not exists subscription_requests (
 -- Nullable: legacy/anonymous pre-signup rows keep this null; every in-app
 -- "Upgrade Event" request (SettingsPage.jsx's UpgradeEventModal) sets it.
 alter table subscription_requests add column if not exists event_id uuid references events(id) on delete cascade;
+-- "create table if not exists" leaves an existing database's check as it was.
+alter table subscription_requests drop constraint if exists subscription_requests_plan_check;
+alter table subscription_requests add constraint subscription_requests_plan_check check (plan in ('mini', 'starter', 'pro', 'business'));
 
 alter table subscription_requests enable row level security;
 
@@ -2189,7 +2192,7 @@ alter table events add constraint events_plan_payment_id_fkey foreign key (plan_
 -- sync. Readable by anyone (the numbers are public on the pricing page);
 -- no client write policy.
 create table if not exists plan_catalog (
-  plan text primary key check (plan in ('free', 'starter', 'pro', 'business')),
+  plan text primary key check (plan in ('free', 'mini', 'starter', 'pro', 'business')),
   label text not null,
   price numeric(10, 2) not null,
   categories integer, -- null = unlimited
@@ -2198,8 +2201,12 @@ create table if not exists plan_catalog (
   csv_import boolean not null
 );
 
+alter table plan_catalog drop constraint if exists plan_catalog_plan_check;
+alter table plan_catalog add constraint plan_catalog_plan_check check (plan in ('free', 'mini', 'starter', 'pro', 'business'));
+
 insert into plan_catalog (plan, label, price, categories, players_per_category, courts, csv_import) values
   ('free', 'Free Trial', 0, 1, 10, 1, false),
+  ('mini', 'Mini Tournament', 399, 3, 20, 3, true),
   ('starter', 'Starter', 699, 5, 30, 4, true),
   ('pro', 'Pro', 899, 10, 64, 8, true),
   ('business', 'Business', 1099, null, 128, 16, true)
@@ -2566,7 +2573,7 @@ grant execute on function public_published_events() to anon, authenticated;
 -- ----------------------------------------------------------------------------
 alter table profiles add column if not exists plan text not null default 'free';
 alter table profiles drop constraint if exists profiles_plan_check;
-alter table profiles add constraint profiles_plan_check check (plan in ('free', 'starter', 'pro', 'business'));
+alter table profiles add constraint profiles_plan_check check (plan in ('free', 'mini', 'starter', 'pro', 'business'));
 
 -- ----------------------------------------------------------------------------
 -- ADMIRAL DASHBOARD  (/admin — the platform owner's business overview; see
@@ -6509,3 +6516,43 @@ end;
 $$;
 revoke all on function forget_on_deck_push(uuid, text) from public, anon;
 grant execute on function forget_on_deck_push(uuid, text) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- PURCHASE ALERTS  (also in supabase/add_purchase_alerts.sql)
+-- ----------------------------------------------------------------------------
+-- Email the site owner when a plan purchase is submitted. The database calls
+-- the notify-purchase edge function with the new request's id; pg_net sends it
+-- after the insert commits, so it never slows or blocks a purchase.
+alter table subscription_requests add column if not exists admin_notified_at timestamptz;
+
+create extension if not exists pg_net;
+
+create or replace function notify_plan_purchase()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  new.admin_notified_at := null;
+  -- The admin's own quick upgrade is not a purchase to be told about.
+  if new.screenshot_path = 'admin-manual-upgrade' then
+    return new;
+  end if;
+  begin
+    perform net.http_post(
+      url := 'https://dypycavkxxamhamhauca.supabase.co/functions/v1/notify-purchase',
+      body := jsonb_build_object('requestId', new.id),
+      headers := '{"Content-Type": "application/json"}'::jsonb
+    );
+  exception when others then
+    raise warning 'notify_plan_purchase could not queue the alert: %', sqlerrm;
+  end;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_plan_purchase_notify on subscription_requests;
+create trigger on_plan_purchase_notify
+  before insert on subscription_requests
+  for each row execute function notify_plan_purchase();
