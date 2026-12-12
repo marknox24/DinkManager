@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, Flag, Pause, Play, Radio, Smartphone, Square, WifiOff, X } from 'lucide-react';
+import { Activity, Flag, Pause, Play, Smartphone, Square, WifiOff, X } from 'lucide-react';
 import { hasLiveScore } from '../scoring/useLiveScore';
 import { formatClock, liveScoreLabel, phoneSignal } from '../../utils/umpirePhone';
 import { useUmpireDesk } from '../../hooks/useUmpireDesk';
@@ -36,58 +36,66 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
     setIsFinishing(false);
   };
 
+  // Compact on purpose: an event can have 10+ courts live at once, and the
+  // organizer still has to reach the schedule below to start the next match.
+  // The clock rides in the header, "Score live" is a link on the court line.
+  const canScoreLive = Boolean(onScoreLive) && !isFinishing && !phoneScored;
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border bg-white p-2.5 shadow-sm transition ${
+      className={`@container relative flex h-full flex-col overflow-hidden rounded-xl border bg-white px-2.5 pb-2.5 pt-3 shadow-sm ${
         isPaused ? 'border-ink-200' : 'border-brand-300'
       }`}
     >
       <div className={`absolute inset-x-0 top-0 h-1 ${isPaused ? 'bg-ink-300' : 'bg-brand-600'}`} />
 
-      <div className="mt-1 flex items-center justify-between gap-1.5">
-        <span className="truncate text-[10px] font-bold text-brand-700">
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="min-w-0 truncate text-[10px] font-bold text-brand-700" title={`${categoryName}: ${matchLevelLabel(match)}`}>
           {categoryName}: {matchLevelLabel(match)}
         </span>
         <span
-          className={`flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide ${
+          className={`flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[11px] font-black tabular-nums ${
             isPaused ? 'bg-ink-100 text-ink-500' : 'bg-brand-100 text-brand-700'
           }`}
+          title={isPaused ? 'Paused' : 'Live'}
         >
-          <Radio size={8} className={isPaused ? '' : 'animate-pulse'} /> {isPaused ? 'PAUSED' : 'LIVE'}
+          {isPaused ? <Pause size={9} /> : <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-600" />}
+          {formatElapsed(elapsed)}
         </span>
       </div>
 
-      <div className="mt-1.5 text-center text-[11px] font-bold leading-snug text-ink-900">
+      <div className="mt-1 line-clamp-2 text-[11px] font-bold leading-snug text-ink-900" title={`${teamLabel(match.team_a)} vs ${teamLabel(match.team_b)}`}>
         {teamLabel(match.team_a)} <span className="font-medium text-ink-400">vs</span> {teamLabel(match.team_b)}
       </div>
       {(match.transfer_id || match.team_a?.transferred_in_at || match.team_b?.transferred_in_at) && (
-        <div className="mt-1 flex justify-center">
+        <div className="mt-1 flex">
           <TransferBadge />
         </div>
       )}
-      <div className="mt-0.5 truncate text-center text-[10px] text-ink-400">
-        {match.court ? `Court ${match.court}` : 'Court —'}
-        {match.umpire_name ? ` · ${match.umpire_name}` : ''}
-      </div>
-
-      <div
-        className={`mt-1.5 rounded-lg py-1 text-center font-mono text-lg font-black tabular-nums ${
-          isPaused ? 'bg-ink-50 text-ink-500' : 'bg-brand-50 text-brand-700'
-        }`}
-      >
-        {formatElapsed(elapsed)}
+      <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-ink-500">
+        <span className="min-w-0 truncate">
+          <span className="font-bold text-ink-700">{match.court ? `Court ${match.court}` : 'Court —'}</span>
+          {match.umpire_name ? ` · ${match.umpire_name}` : ''}
+        </span>
+        {canScoreLive && (
+          <button
+            onClick={() => onScoreLive(match)}
+            className="flex shrink-0 items-center gap-0.5 rounded-md px-1 py-0.5 font-bold text-brand-700 transition-[background-color,transform] duration-150 ease-out hover:bg-brand-50 active:scale-[0.97]"
+          >
+            <Activity size={10} /> {hasLiveScore(match.id) ? 'Resume' : 'Score live'}
+          </button>
+        )}
       </div>
 
       {phoneScored && (
         <div className="mt-1.5 flex items-center justify-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700" title="Scored on the umpire's phone">
           <Smartphone size={11} className="shrink-0" />
           {phoneLabel ? (
-            <span className="tabular-nums">
+            <span className="truncate tabular-nums">
               {phoneLabel}
               {match.live_score?.over ? ' · signing' : ''}
             </span>
           ) : (
-            <span>Sent — waiting for umpire</span>
+            <span className="truncate">Sent — waiting for umpire</span>
           )}
         </div>
       )}
@@ -106,22 +114,14 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
         </div>
       )}
 
-      {onScoreLive && !isFinishing && !phoneScored && (
-        <button
-          onClick={() => onScoreLive(match)}
-          className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1.5 text-[11px] font-bold text-brand-700 transition hover:bg-brand-100"
-        >
-          <Activity size={11} /> {hasLiveScore(match.id) ? 'Resume live scoring' : 'Score live'}
-        </button>
-      )}
-
       {isFinishing && <FinishMatchModal match={match} categoryName={categoryName} onSave={handleSave} onClose={() => setIsFinishing(false)} />}
 
-      <div className="mt-1.5 flex items-center gap-1.5">
+      <div className="mt-auto flex items-center gap-1 pt-1.5 @[11.5rem]:gap-1.5">
         <button
           onClick={() => onTogglePause(match)}
           title={isPaused ? 'Resume' : 'Pause'}
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
+          aria-label={isPaused ? 'Resume match' : 'Pause match'}
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-[background-color,transform] duration-150 ease-out active:scale-[0.95] ${
             isPaused ? 'bg-brand-100 text-brand-700 hover:bg-brand-200' : 'bg-ink-100 text-ink-600 hover:bg-ink-200'
           }`}
         >
@@ -130,7 +130,8 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
         <button
           onClick={() => onCancel(match)}
           title="Cancel match"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 transition hover:bg-rose-100"
+          aria-label="Cancel match"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 transition-[background-color,transform] duration-150 ease-out hover:bg-rose-100 active:scale-[0.95]"
         >
           <X size={12} />
         </button>
@@ -138,16 +139,17 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
           <button
             onClick={() => onForfeit(match)}
             title="Record forfeit"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink-100 text-ink-600 transition hover:bg-ink-200"
+            aria-label="Record forfeit"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink-100 text-ink-600 transition-[background-color,transform] duration-150 ease-out hover:bg-ink-200 active:scale-[0.95]"
           >
             <Flag size={12} />
           </button>
         )}
         <button
           onClick={openFinish}
-          className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-brand-600 px-2 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-brand-700"
+          className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-brand-600 px-1.5 py-1.5 @[11.5rem]:px-2 text-[11px] font-bold text-white shadow-sm transition-[background-color,transform] duration-150 ease-out hover:bg-brand-700 active:scale-[0.97]"
         >
-          <Square size={10} /> Finish
+          <Square size={10} className="hidden shrink-0 @[11.5rem]:block" /> Finish
         </button>
       </div>
     </div>

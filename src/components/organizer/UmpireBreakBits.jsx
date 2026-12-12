@@ -109,6 +109,7 @@ export function AutoAssignSwitch({ compact = false }) {
       type="button"
       role="switch"
       aria-checked={autoAssign}
+      aria-label="Auto-assign next umpire"
       disabled={saving}
       onClick={toggle}
       title="At 9 of 11 (two points from game point) a free umpire is lined up for that court's next match; it goes to their phone when the game ends."
@@ -117,7 +118,7 @@ export function AutoAssignSwitch({ compact = false }) {
       }`}
     >
       <Zap size={12} className={autoAssign ? 'text-emerald-600' : 'text-ink-400'} />
-      {compact ? 'Auto-assign' : 'Auto-assign next umpire'}
+      {compact ? <span className="hidden sm:inline">Auto-assign</span> : 'Auto-assign next umpire'}
       <span className={`relative h-4 w-7 rounded-full transition-colors duration-150 ${autoAssign ? 'bg-emerald-500' : 'bg-ink-300'}`}>
         <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform duration-150 ${autoAssign ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
       </span>
@@ -138,18 +139,17 @@ export function UmpireStatusStrip({ umpires, liveMatches, awayById, now }) {
   const upNext = sorted.filter((u) => rank(u) === 1).length;
   const away = sorted.filter((u) => rank(u) === 3).length;
 
+  // One line: label and counts, the umpire chips (scrolling sideways), then
+  // the auto-assign switch, so it doesn't push the live cards further down.
   return (
-    <div className="mb-4 rounded-2xl border border-ink-100 bg-white px-3 py-2.5 shadow-sm">
-      <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-ink-500">
-        Umpires
-        <span className="font-semibold normal-case tracking-normal text-ink-400">
-          {free} free{upNext ? ` · ${upNext} up next` : ''}{away ? ` · ${away} on a break` : ''}
-        </span>
-        <span className="ml-auto">
-          <AutoAssignSwitch compact />
+    <div className="mb-3 flex items-center gap-2 rounded-2xl border border-ink-100 bg-white py-1.5 pl-3 pr-1.5 shadow-sm">
+      <div className="shrink-0 leading-tight">
+        <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-500">Umpires</span>
+        <span className="block whitespace-nowrap text-[10px] font-semibold text-ink-400">
+          {free} free{upNext ? ` · ${upNext} next` : ''}{away ? ` · ${away} break` : ''}
         </span>
       </div>
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+      <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none]">
         {sorted.map((u) => {
           const a = awayById.get(u.id);
           const court = courtOf.get(u.name);
@@ -175,6 +175,9 @@ export function UmpireStatusStrip({ umpires, liveMatches, awayById, now }) {
           );
         })}
       </div>
+      <span className="shrink-0">
+        <AutoAssignSwitch compact />
+      </span>
     </div>
   );
 }

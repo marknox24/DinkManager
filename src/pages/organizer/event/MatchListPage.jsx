@@ -33,6 +33,7 @@ import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLa
 import ConnectionStatusPill from '../../../components/organizer/ConnectionStatusPill';
 import OfflineQueueBanner from '../../../components/organizer/OfflineQueueBanner';
 import LiveMatchCard from '../../../components/organizer/LiveMatchCard';
+import LiveMatchesStrip from '../../../components/organizer/LiveMatchesStrip';
 import TransferBadge from '../../../components/organizer/TransferBadge';
 import ForfeitModal from '../../../components/organizer/ForfeitModal';
 import LogScoreModal from '../../../components/organizer/LogScoreModal';
@@ -1027,23 +1028,21 @@ export default function MatchListPage() {
       <UmpireStatusStrip umpires={umpires} liveMatches={liveMatches} awayById={awayById} now={now} />
 
       {liveMatches.length > 0 && (
-        <div className="sticky top-14 z-20 -mx-4 mb-5 bg-[#f3f6f8]/95 px-4 pb-4 pt-1 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:top-0">
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-            {liveMatches.map((m) => (
-              <LiveMatchCard
-                key={m.id}
-                match={m}
-                now={now}
-                categoryName={m.category_name}
-                onTogglePause={handleTogglePause}
-                onCancel={handleCancelLive}
-                onFinish={handleFinishLive}
-                onForfeit={setForfeitingMatch}
-                onScoreLive={setScoringLiveMatch}
-              />
-            ))}
-          </div>
-        </div>
+        <LiveMatchesStrip
+          matches={liveMatches}
+          renderCard={(m) => (
+            <LiveMatchCard
+              match={m}
+              now={now}
+              categoryName={m.category_name}
+              onTogglePause={handleTogglePause}
+              onCancel={handleCancelLive}
+              onFinish={handleFinishLive}
+              onForfeit={setForfeitingMatch}
+              onScoreLive={setScoringLiveMatch}
+            />
+          )}
+        />
       )}
 
       {!loaded ? (
