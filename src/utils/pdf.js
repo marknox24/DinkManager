@@ -1,32 +1,50 @@
 import { exportCanvas } from './exportImage';
 import { jsPDF } from 'jspdf';
+import { pickPageBreaks } from './pdfBreaks';
+
+// Elements that must never be split across two PDF pages: table rows, lines
+// of text, list items, pictures, and anything marked data-pdf-keep (e.g. a
+// summary box). Larger containers (a whole table, a section) may still
+// continue onto the next page, but only between these.
+const KEEP_WHOLE = 'tr, h1, h2, h3, h4, h5, h6, p, li, img, svg, [data-pdf-keep]';
 
 // Rasterizes a DOM node (e.g. an on-screen invoice layout) into a multi-page
-// A4 PDF and triggers a download.
+// A4 PDF and triggers a download. Pages are cut in the gaps between rows and
+// blocks (see pickPageBreaks), never through a line of text.
 export async function downloadNodeAsPdf(node, filename) {
   const canvas = await exportCanvas(node, { pixelRatio: 2, backgroundColor: '#ffffff' });
 
   const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const pageHeight = pdf.internal.pageSize.getHeight();
-  const imgWidth = pageWidth;
-  const imgHeight = (canvas.height * imgWidth) / canvas.width;
-  const imgData = canvas.toDataURL('image/png');
+  const pageWidthPt = pdf.internal.pageSize.getWidth();
+  const pageHeightPt = pdf.internal.pageSize.getHeight();
+  const marginYPt = 10 * (72 / 25.4);
+  const ptPerCanvasPx = pageWidthPt / canvas.width;
+  const pageCanvasPx = (pageHeightPt - 2 * marginYPt) / ptPerCanvasPx;
 
-  let heightLeft = imgHeight;
-  let position = 0;
-  pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-  heightLeft -= pageHeight;
+  const nodeRect = node.getBoundingClientRect();
+  const scale = canvas.width / nodeRect.width;
+  const blocks = [...node.querySelectorAll(KEEP_WHOLE)].map((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: (r.top - nodeRect.top) * scale, bottom: (r.bottom - nodeRect.top) * scale };
+  });
+  const breaks = pickPageBreaks(canvas.height, pageCanvasPx, blocks);
 
-  // Standard html2canvas/jsPDF pagination trick: the full image is redrawn
-  // on every page, shifted further up (negative y) each time — the page's
-  // own bounds clip everything outside its slice, so each addImage call
-  // effectively reveals the next page-height chunk of the same tall image.
-  while (heightLeft > 0) {
-    position -= pageHeight;
-    pdf.addPage();
-    pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-    heightLeft -= pageHeight;
+  for (let i = 0; i < breaks.length - 1; i += 1) {
+    const sliceTop = Math.round(breaks[i]);
+    const sliceHeight = Math.max(1, Math.round(breaks[i + 1]) - sliceTop);
+    const slice = document.createElement('canvas');
+    slice.width = canvas.width;
+    slice.height = sliceHeight;
+    const ctx = slice.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, slice.width, slice.height);
+    ctx.drawImage(canvas, 0, -sliceTop);
+
+    if (i > 0) pdf.addPage();
+    // The first page starts at the very top: the layout's own padding is its
+    // top margin there, as before.
+    const y = i === 0 ? 0 : marginYPt;
+    pdf.addImage(slice.toDataURL('image/png'), 'PNG', 0, y, pageWidthPt, sliceHeight * ptPerCanvasPx);
   }
 
   pdf.save(filename);

@@ -116,7 +116,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
           the same on screen and in the downloaded file. */}
       <div className="max-h-[60vh] overflow-y-auto rounded-xl border border-ink-100 bg-ink-50/40 p-4">
         <div ref={paperRef} className="mx-auto w-full max-w-2xl bg-white p-8 text-ink-900">
-          <div className="flex items-start justify-between border-b-2 border-ink-900 pb-4">
+          <div data-pdf-keep className="flex items-start justify-between border-b-2 border-ink-900 pb-4">
             <div className="flex items-center gap-2.5">
               <Logo size={30} />
               <div className="font-display text-base font-extrabold">DinkManager</div>
@@ -127,7 +127,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
             </div>
           </div>
 
-          <div className="mt-5 font-display text-xl font-extrabold text-ink-900">{event?.name}</div>
+          <div data-pdf-keep className="mt-5 font-display text-xl font-extrabold text-ink-900">{event?.name}</div>
 
           {selectedCategories.length === 0 ? (
             <p className="mt-4 text-sm text-ink-400">Select at least one category above.</p>
@@ -136,7 +136,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
               const catRegs = registrations.filter((r) => r.category_id === cat.id);
               return (
                 <div key={cat.id} className="mt-6">
-                  <div className="mb-2 flex items-center justify-between border-b border-ink-200 pb-1.5">
+                  <div data-pdf-keep className="mb-2 flex items-center justify-between border-b border-ink-200 pb-1.5">
                     <div className="text-sm font-extrabold text-ink-900">{cat.name}</div>
                     <div className="text-xs text-ink-400">
                       {catRegs.length} {catRegs.length === 1 ? 'registration' : 'registrations'}
