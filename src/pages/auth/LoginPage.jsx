@@ -10,6 +10,7 @@ import RoleToggle from '../../components/auth/RoleToggle';
 import SocialLoginButtons, { SOCIAL_LOGIN_ENABLED } from '../../components/auth/SocialLoginButtons';
 import { rememberPlan } from '../../utils/pendingPlan';
 import useSeo from '../../hooks/useSeo';
+import useOAuthReturn from '../../hooks/useOAuthReturn';
 
 const REMEMBER_KEY = 'dinkmanager_remembered_organizer_email';
 
@@ -27,6 +28,9 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaFactorId, setMfaFactorId] = useState(null);
+  // Set when this sign-in came back from Google: there's no email to
+  // remember, and the deep link was carried across the redirect.
+  const [oauthReturn, setOauthReturn] = useState(null);
 
   useEffect(() => {
     const saved = localStorage.getItem(REMEMBER_KEY);
@@ -49,15 +53,17 @@ export default function LoginPage() {
   const withTimeout = (promise, message) =>
     Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(message)), SIGN_IN_TIMEOUT_MS))]);
 
-  const finishLogin = async (userId) => {
-    if (rememberMe) {
-      localStorage.setItem(REMEMBER_KEY, email);
-    } else {
-      localStorage.removeItem(REMEMBER_KEY);
+  const finishLogin = async (userId, oauth = oauthReturn) => {
+    if (!oauth) {
+      if (rememberMe) {
+        localStorage.setItem(REMEMBER_KEY, email);
+      } else {
+        localStorage.removeItem(REMEMBER_KEY);
+      }
     }
     // A specific deep link (e.g. an event page) always wins — only decide
     // by account type when there's nowhere more specific to send them.
-    const from = location.state?.from?.pathname;
+    const from = oauth ? oauth.from : location.state?.from?.pathname;
     if (from) {
       navigate(from, { replace: true });
       return;
@@ -126,8 +132,26 @@ export default function LoginPage() {
     }
   };
 
+  const oauthBusy = useOAuthReturn({
+    onMfa: (factorId, from) => {
+      setOauthReturn({ from });
+      setMfaFactorId(factorId);
+      setStep('mfa');
+    },
+    onDone: async (userId, from) => {
+      const oauth = { from };
+      setOauthReturn(oauth);
+      try {
+        await finishLogin(userId, oauth);
+      } catch {
+        navigate(from || '/dashboard', { replace: true });
+      }
+    },
+  });
+
   const backToCredentials = async () => {
     await signOut();
+    setOauthReturn(null);
     setStep('credentials');
     setMfaCode('');
     setMfaFactorId(null);
@@ -135,7 +159,12 @@ export default function LoginPage() {
 
   return (
     <AuthSplitLayout>
-      {step === 'credentials' ? (
+      {oauthBusy ? (
+        <div className="flex flex-col items-center py-16 text-center">
+          <Logo size={44} />
+          <p className="mt-4 text-sm font-semibold text-ink-500">Signing you in with Google…</p>
+        </div>
+      ) : step === 'credentials' ? (
         <>
           <Link to="/" className="mb-4 inline-flex w-fit items-center gap-1 text-xs font-semibold text-ink-500 hover:text-ink-800">
             ← Back to website
@@ -147,6 +176,17 @@ export default function LoginPage() {
           </div>
 
           <RoleToggle value="organizer" mode="login" />
+
+          {SOCIAL_LOGIN_ENABLED && (
+            <>
+              <SocialLoginButtons role="organizer" from={location.state?.from?.pathname ?? null} />
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-ink-100" />
+                <span className="text-xs font-semibold text-ink-400">or sign in with email</span>
+                <div className="h-px flex-1 bg-ink-100" />
+              </div>
+            </>
+          )}
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div>
@@ -202,17 +242,6 @@ export default function LoginPage() {
               <LogIn size={15} /> {submitting ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
-
-          {SOCIAL_LOGIN_ENABLED && (
-            <>
-              <div className="my-5 flex items-center gap-3">
-                <div className="h-px flex-1 bg-ink-100" />
-                <span className="text-xs font-semibold text-ink-400">Or continue with</span>
-                <div className="h-px flex-1 bg-ink-100" />
-              </div>
-              <SocialLoginButtons role="organizer" />
-            </>
-          )}
 
           <p className="mt-5 text-center text-sm text-ink-500">
             New organizer?{' '}

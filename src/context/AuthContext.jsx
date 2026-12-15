@@ -1,12 +1,14 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import { clearCachedRegistrations } from '../hooks/useOfflineCache';
 
 const AuthContext = createContext(null);
 
-// Set right before an OAuth redirect so the one-time role-correction effect
-// below knows whether the Organizer or Player tab initiated it.
-const OAUTH_ROLE_KEY = 'dm_oauth_role';
+// Set right before a Google sign-in redirect: which tab started it (so a new
+// account gets the right role) and the page to land on afterwards. Google
+// sends the browser back to the login page, which finishes the sign-in
+// (see useOAuthReturn).
+export const OAUTH_RETURN_KEY = 'dm_oauth_return';
 
 // Shared by every service-role-only Edge Function call below (admin
 // account management, and the organizer-facing staff invite) — Edge
@@ -35,6 +37,9 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(isSupabaseConfigured);
   const [aal, setAal] = useState(null);
+  // Bumped when finishOAuthSignIn writes a fresh profile, so a profile fetch
+  // that started before that write can't land afterwards with the old role.
+  const profileWrites = useRef(0);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -96,13 +101,14 @@ export function AuthProvider({ children }) {
       // Malformed/unavailable storage — fall through to the network fetch.
     }
     setProfileLoading(true);
+    const writesAtStart = profileWrites.current;
     supabase
       .from('profiles')
       .select('*')
       .eq('id', userId)
       .maybeSingle()
       .then(({ data }) => {
-        if (!data) return;
+        if (!data || profileWrites.current !== writesAtStart) return;
         setProfile(data);
         try {
           localStorage.setItem(cacheKey, JSON.stringify({ profile: data, cachedAt: Date.now() }));
@@ -118,29 +124,36 @@ export function AuthProvider({ children }) {
       .finally(() => setProfileLoading(false));
   }, [userId, loading]);
 
-  // One-time correction for OAuth sign-ups: Supabase's OAuth flow can't carry
-  // an intended role the way email/password signUp's `options.data` does, so
-  // the handle_new_user DB trigger always defaults new OAuth users to
-  // 'organizer'. If the Player tab stored an intended role and this profile
-  // was only just created, fix it up here — never touches an existing user.
-  useEffect(() => {
-    if (!isSupabaseConfigured || !profile || profileLoading) return;
-    const intendedRole = sessionStorage.getItem(OAUTH_ROLE_KEY);
-    if (!intendedRole) return;
-    sessionStorage.removeItem(OAUTH_ROLE_KEY);
-    const createdRecently = Date.now() - new Date(profile.created_at).getTime() < 2 * 60 * 1000;
-    if (createdRecently && profile.role !== intendedRole) {
-      supabase
-        .from('profiles')
-        .update({ role: intendedRole })
-        .eq('id', profile.id)
-        .select()
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data) setProfile(data);
-        });
+  // Finishes a Google sign-in for a brand-new account. Supabase's OAuth flow
+  // can't carry an intended role the way email/password signUp's
+  // `options.data` does, so the handle_new_user DB trigger defaults new
+  // Google users to 'organizer' and leaves display_name empty (Google sends
+  // full_name/name instead). For a profile created in the last few minutes
+  // this sets the role the Player/Organizer tab asked for and fills in the
+  // name. An existing account is never changed. Awaited by the login page
+  // before it navigates, so a new player never bounces through the organizer
+  // dashboard on a stale role. Returns the profile's role.
+  const finishOAuthSignIn = async (user, intendedRole) => {
+    const { data: prof } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
+    if (!prof) return null;
+    const createdRecently = Date.now() - new Date(prof.created_at).getTime() < 10 * 60 * 1000;
+    if (!createdRecently) return prof.role;
+    const patch = {};
+    if ((intendedRole === 'player' || intendedRole === 'organizer') && prof.role !== intendedRole) patch.role = intendedRole;
+    const googleName = (user.user_metadata?.full_name || user.user_metadata?.name || '').trim();
+    if (!prof.display_name && googleName) patch.display_name = googleName.slice(0, 80);
+    if (Object.keys(patch).length === 0) return prof.role;
+    const { data: updated } = await supabase.from('profiles').update(patch).eq('id', user.id).select().maybeSingle();
+    if (!updated) return prof.role;
+    profileWrites.current += 1;
+    setProfile(updated);
+    try {
+      localStorage.setItem(`dm_cached_profile:${user.id}`, JSON.stringify({ profile: updated, cachedAt: Date.now() }));
+    } catch {
+      // Storage full/unavailable — the in-memory profile is still correct.
     }
-  }, [profile, profileLoading]);
+    return updated.role;
+  };
 
   const needsMfaChallenge = Boolean(aal && aal.currentLevel !== aal.nextLevel);
 
@@ -219,13 +232,27 @@ export function AuthProvider({ children }) {
       resendVerificationEmail: (email) =>
         supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: `${window.location.origin}/verify-email` } }),
       signIn: (email, password) => supabase.auth.signInWithPassword({ email, password }),
-      signInWithOAuth: (provider, role = 'organizer') => {
-        sessionStorage.setItem(OAUTH_ROLE_KEY, role);
+      // Always returns to the matching login page (only two URLs to allow in
+      // Supabase's redirect list), which finishes the sign-in: 2FA code if
+      // the account has one, new-account role, then the saved deep link.
+      // prompt=select_account so a shared venue laptop never silently signs
+      // in as whoever used Google on it last.
+      signInWithOAuth: (provider, role = 'organizer', from = null) => {
+        try {
+          sessionStorage.setItem(OAUTH_RETURN_KEY, JSON.stringify({ role, from, at: Date.now() }));
+        } catch {
+          // Storage blocked — the sign-in still works, it just lands on the
+          // default home page and a new player account starts as organizer.
+        }
         return supabase.auth.signInWithOAuth({
           provider,
-          options: { redirectTo: `${window.location.origin}${role === 'player' ? '/player/dashboard' : '/dashboard'}` },
+          options: {
+            redirectTo: `${window.location.origin}${role === 'player' ? '/player/login' : '/login'}`,
+            queryParams: { prompt: 'select_account' },
+          },
         });
       },
+      finishOAuthSignIn,
       // Registrations cached offline carry player names/emails/phone
       // numbers — clear them for whoever signs in next on this device. The
       // actual sign-out always proceeds even if this best-effort cleanup fails.
