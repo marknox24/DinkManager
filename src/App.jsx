@@ -75,17 +75,21 @@ function RouteFallback() {
 // (see sw.js for the service-worker-side half of this fix). With no
 // boundary here, that render-time rejection unmounted the whole tree with
 // nothing in its place: the blank white screen this exists to catch.
-// Reloads automatically (a fresh index.html always resolves it). The guard
-// is a timestamp, not a one-time flag: a tab left open all event day can hit
-// this again after the next deploy, but a genuinely broken deploy that fails
-// straight after its own reload still can't loop. The pattern matches
+// Reloads automatically (a fresh index.html always resolves it), up to 3
+// times in 2 minutes: on patchy venue data one reload isn't always enough,
+// and a single reload every 30 seconds used to leave people tapping Reload
+// over and over. A tab left open all event day can still hit this after the
+// next deploy, but a genuinely broken deploy can't loop. The pattern matches
 // Chrome ("Failed to fetch dynamically imported module"), Firefox ("error
 // loading dynamically imported module"), Safari, and Vite's CSS preload.
-const CHUNK_RELOAD_KEY = 'dm_chunk_reload_at';
-const CHUNK_RELOAD_COOLDOWN_MS = 30000;
+// (A page file deleted by a deploy is handled before it gets here: see
+// public/stale-chunk.js.)
+const CHUNK_RELOAD_KEY = 'dm_chunk_reloads';
+const CHUNK_RELOAD_WINDOW_MS = 2 * 60 * 1000;
+const CHUNK_RELOAD_MAX = 3;
 
 class AppErrorBoundary extends Component {
-  state = { hasError: false };
+  state = { hasError: false, reloading: false };
 
   static getDerivedStateFromError() {
     return { hasError: true };
@@ -95,9 +99,12 @@ class AppErrorBoundary extends Component {
     const isChunkError = /dynamically imported module|importing a module script failed|unable to preload css/i.test(error?.message || '');
     if (!isChunkError) return;
     try {
-      const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY)) || 0;
-      if (Date.now() - last < CHUNK_RELOAD_COOLDOWN_MS) return;
-      sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+      const recent = (JSON.parse(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '[]') || []).filter(
+        (t) => Date.now() - t < CHUNK_RELOAD_WINDOW_MS
+      );
+      if (recent.length >= CHUNK_RELOAD_MAX) return;
+      sessionStorage.setItem(CHUNK_RELOAD_KEY, JSON.stringify([...recent, Date.now()]));
+      this.setState({ reloading: true });
     } catch {
       // Storage blocked (private mode): skip the guard and let the visible
       // Reload button below handle it rather than risk a loop.
@@ -110,6 +117,13 @@ class AppErrorBoundary extends Component {
   }
 
   render() {
+    if (this.state.hasError && this.state.reloading) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] px-4 text-center text-sm font-semibold text-ink-500">
+          Loading the latest version…
+        </div>
+      );
+    }
     if (this.state.hasError) {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f3f6f8] px-4 text-center">

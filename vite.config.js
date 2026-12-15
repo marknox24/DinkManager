@@ -130,15 +130,17 @@ export default defineConfig({
         // Excludes the offline-sync scratchpad/large media from precache —
         // only the app shell needs to be available before the first fetch.
         globPatterns: ['**/*.{js,css,html,svg}'],
-        // These chunks are code-split (React.lazy) and only ever reached by
-        // a small slice of visitors — admin pages, spreadsheet/PDF export,
-        // the marketing landing page. Most visitors at an event are deep-
-        // linked straight to a public event/preview/check-in page on mobile
-        // data, so proactively downloading ~1MB+ of chunks they'll likely
-        // never open, on every first visit, is pure waste. Excluding them
-        // from the precache just means they're fetched normally the one
-        // time someone actually navigates there.
-        globIgnores: ['assets/excel-*.js', 'assets/pdf-*.js', 'assets/html2canvas-*.js', 'assets/Admin*-*.js', 'assets/LandingPage-*.js'],
+        // Only the big export libraries (spreadsheet/PDF/image export, ~1MB
+        // together) stay out of the precache: they load when someone taps an
+        // export button. Every PAGE must be precached. After a deploy a
+        // returning visitor on slow data is served this worker's saved copy
+        // of the previous build, and that copy can only open pages whose
+        // files it saved - the deploy deleted the rest from the server. The
+        // landing page and admin pages used to be left out, which is what
+        // showed "Something went wrong" on refresh after refresh until the
+        // new version finished downloading. stale-chunk.js is the stand-in
+        // vercel.json serves for deleted files; it is never part of a build.
+        globIgnores: ['assets/excel-*.js', 'assets/pdf-*.js', 'assets/html2canvas-*.js', 'stale-chunk.js'],
       },
       devOptions: {
         enabled: false,
