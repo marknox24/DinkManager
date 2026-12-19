@@ -42,7 +42,12 @@ export async function checkForUpdate({ force = false } = {}) {
 }
 
 function result(live) {
-  return { latest: live?.version, updateAvailable: isDifferentBuild(live, { version: APP_VERSION, builtAt: APP_BUILT_AT }) };
+  return {
+    latest: live?.version,
+    // Identifies the live build exactly (build time, else version).
+    latestBuild: live?.builtAt || live?.version,
+    updateAvailable: isDifferentBuild(live, { version: APP_VERSION, builtAt: APP_BUILT_AT }),
+  };
 }
 
 // Resolves once the registration has a waiting (fully installed) worker, or

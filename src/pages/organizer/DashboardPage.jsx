@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarDays, Clock, Files, HandHelping, Image as ImageIcon, MapPin, Plus, Settings2, Sparkles, Users } from 'lucide-react';
+import { CalendarDays, Clock, Files, HandHelping, Image as ImageIcon, MapPin, Plus, RefreshCw, Settings2, Sparkles, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import useAutoUpdate from '../../hooks/useAutoUpdate';
 import {
   createEvent,
   duplicateEvent,
@@ -82,6 +83,12 @@ export default function DashboardPage() {
   // pop-up and needs admin approval instead of a free direct-create, which
   // the database would otherwise silently reject.
   const hasAnyEvent = trialUsed || Boolean(events?.length);
+  // A tab left open for days keeps running the build it first loaded, so the
+  // dashboard moves itself to a newer deploy, never while a dialog is open
+  // or an event is being created or copied.
+  const { updateAvailable, updating, applyUpdate } = useAutoUpdate({
+    busy: Boolean(pricing) || showWelcome || approvedQueue.length > 0 || creating || Boolean(duplicatingId),
+  });
   const pricingShownKey = `dm_pricing_prompt_${user.id}`;
   // A request for a brand-new event (not an upgrade on one that already
   // exists — those show their own "Payment Pending" badge on the event's
@@ -251,6 +258,26 @@ export default function DashboardPage() {
 
   return (
     <OrganizerLayout>
+      {updateAvailable && (
+        <div
+          role="status"
+          className="animate-rise-in mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3"
+        >
+          <p className="flex items-center gap-2 text-sm font-semibold text-brand-800">
+            <RefreshCw size={16} className={`shrink-0 ${updating ? 'animate-spin' : ''}`} />
+            {updating ? 'Updating to the latest version…' : 'A new version of DinkManager is available.'}
+          </p>
+          {!updating && (
+            <button
+              type="button"
+              onClick={applyUpdate}
+              className="press-scale rounded-full bg-brand-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700"
+            >
+              Update now
+            </button>
+          )}
+        </div>
+      )}
       <div className="mb-4">
         <AccountTypeCard accountType={accountType} />
       </div>
