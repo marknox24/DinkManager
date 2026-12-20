@@ -15,12 +15,15 @@ export async function getMyBracketResults(registrationIds) {
   if (registrationIds.length === 0) return {};
   const { data, error } = await supabase
     .from('teams')
-    .select('registration_id, wins, losses, brackets(letter)')
-    .in('registration_id', registrationIds);
+    .select('registration_id, registration2_id, player1_name, player2_name, wins, losses, brackets(letter)')
+    .or(`registration_id.in.(${registrationIds.join(',')}),registration2_id.in.(${registrationIds.join(',')})`);
   if (error) throw error;
   const results = {};
   data.forEach((t) => {
-    results[t.registration_id] = { letter: t.brackets?.letter, wins: t.wins, losses: t.losses };
+    const row = { letter: t.brackets?.letter, wins: t.wins, losses: t.losses };
+    // A random partner pair: each player sees the other as their partner.
+    if (registrationIds.includes(t.registration_id)) results[t.registration_id] = { ...row, partner: t.registration2_id ? t.player2_name : null };
+    if (t.registration2_id && registrationIds.includes(t.registration2_id)) results[t.registration2_id] = { ...row, partner: t.player1_name };
   });
   return results;
 }

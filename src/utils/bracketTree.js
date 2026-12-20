@@ -13,6 +13,7 @@ import {
   usesPointsSeeding,
 } from './playoffLadder.js';
 import { PPL3_QUARTERFINALS, PPL6_QF_FEEDERS, pplRoundOf16, pplSlotLabel } from './pplPreset.js';
+import { buildDoubleEliminationTree, isDoubleElimination } from './doubleElimination.js';
 
 // Turns a category's matches into the shape a visual bracket tree can
 // render directly — one or more trees (a pure Single Elimination category
@@ -22,16 +23,13 @@ import { PPL3_QUARTERFINALS, PPL6_QF_FEEDERS, pplRoundOf16, pplSlotLabel } from 
 // ("Winner of R1 Match 2") where the match hasn't been generated yet.
 //
 // Only applies to formats with a knowable bracket shape — Round Robin has
-// no tree, and Double Elimination has no losers-bracket data model yet (see
-// the comment on bracketTreeApplies below).
+// no tree. Double Elimination's tree comes from utils/doubleElimination.js.
 
-// True for the two formats this module currently supports. Double
-// Elimination is intentionally excluded: there's no losers-bracket/loser-
-// drop data model in the schema yet (brackets.kind is only 'pool'|
-// 'playoff'), so there is nothing here to project — building that tree
-// needs a real generation algorithm first, not just a different renderer.
+// True for the formats with a bracket picture: Single and Double
+// Elimination (see utils/doubleElimination.js), and pool play with a
+// knockout stage.
 export function bracketTreeApplies(category) {
-  return category.format === 'Single Elimination' || Boolean(category.playoff_enabled);
+  return category.format === 'Single Elimination' || isDoubleElimination(category.format) || Boolean(category.playoff_enabled);
 }
 
 export function stageLabel(roundIndex, totalRounds) {
@@ -705,7 +703,7 @@ export function buildBracketTreesForCategory(category, matches, teams = []) {
   // editor hides that section for this format, but doesn't clear the field)
   // — without this guard it would render the leftover "Playoffs" ladder
   // tree instead of its real Single Elimination bracket.
-  if (category.playoff_enabled && category.ladder?.valid && category.format !== 'Single Elimination' && isPplPlan(category)) {
+  if (category.playoff_enabled && category.ladder?.valid && category.format !== 'Single Elimination' && !isDoubleElimination(category.format) && isPplPlan(category)) {
     const seeds = categoryTeams.filter((t) => t.bracket_letter === 'PO' && /^S[12]$/.test(t.seed_label || ''));
     const tree = buildPplTree({
       ladder: category.ladder,
@@ -718,7 +716,7 @@ export function buildBracketTreesForCategory(category, matches, teams = []) {
     return { applicable: true, trees: tree ? [tree] : [], entrants: [] };
   }
 
-  if (category.playoff_enabled && category.ladder?.valid && category.format !== 'Single Elimination') {
+  if (category.playoff_enabled && category.ladder?.valid && category.format !== 'Single Elimination' && !isDoubleElimination(category.format)) {
     const tree = buildPlayoffLadderTree({
       ladder: category.ladder,
       poolPairs: category.playoff_pool_pairs || [],
@@ -734,6 +732,16 @@ export function buildBracketTreesForCategory(category, matches, teams = []) {
     // roster is already visible via the pool standings table and the
     // Registered Players tab (see the plan's non-goals).
     return { applicable: true, trees: tree ? [tree] : [], entrants: [] };
+  }
+
+  // Double Elimination: one tree per bracket, winners and losers sides plus
+  // the finals (see buildDoubleEliminationTree).
+  if (isDoubleElimination(category.format)) {
+    const letters = [...new Set(categoryMatches.map((m) => m.bracket_letter))].sort();
+    const trees = letters
+      .map((letter) => buildDoubleEliminationTree(letter, categoryMatches.filter((m) => m.bracket_letter === letter), categoryTeams.filter((t) => t.bracket_letter === letter)))
+      .filter(Boolean);
+    return { applicable: true, trees, entrants: [] };
   }
 
   if (category.format === 'Single Elimination') {

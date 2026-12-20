@@ -494,11 +494,19 @@ export async function updateRegistration(registrationId, patch) {
   // standings, the match list, live match cards, or printable score sheets.
   // No-ops harmlessly if no team was ever drawn for this registration.
   if ('player_name' in patch || 'player2_name' in patch) {
-    const { error: teamErr } = await supabase
-      .from('teams')
-      .update({ player1_name: data.player_name, player2_name: data.player2_name })
-      .eq('registration_id', registrationId);
+    const { error: teamErr } = await supabase.from('teams').update({ player1_name: data.player_name }).eq('registration_id', registrationId);
     if (teamErr) throw teamErr;
+    // A drawn random partner pair takes player 2's name from the partner's
+    // own registration (below), not from this row's empty player2_name.
+    const { error: partnerErr } = await supabase
+      .from('teams')
+      .update({ player2_name: data.player2_name })
+      .eq('registration_id', registrationId)
+      .is('registration2_id', null);
+    if (partnerErr) throw partnerErr;
+    // Random partner pairs: this registration may be player 2 of a team.
+    const { error: team2Err } = await supabase.from('teams').update({ player2_name: data.player_name }).eq('registration2_id', registrationId);
+    if (team2Err) throw team2Err;
   }
 
   return data;
@@ -1074,4 +1082,39 @@ export async function getOnboardingProgress(events) {
   }
 
   return { hasEvent, hasCategory, hasPublished, hasApprovedRegistration, hasBracket };
+}
+
+// ---------------------------------------------------------------------------
+// RANDOM PARTNER DRAW  (see supabase/add_random_partner.sql)
+// ---------------------------------------------------------------------------
+
+// pairs: [{ a, b }] (registration rows) in reveal order. reveal = start the
+// pair-by-pair reveal on the TV and public page now.
+export async function savePartnerDraw(categoryId, pairs, reveal) {
+  const { data, error } = await supabase.rpc('save_partner_draw', {
+    p_category_id: categoryId,
+    p_pairs: pairs.map((p) => ({ a: p.a.id, b: p.b.id })),
+    p_reveal: Boolean(reveal),
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function revealPartnerDraw(categoryId) {
+  const { data, error } = await supabase.rpc('reveal_partner_draw', { p_category_id: categoryId });
+  if (error) throw error;
+  return data;
+}
+
+export async function clearPartnerDraw(categoryId) {
+  const { error } = await supabase.rpc('clear_partner_draw', { p_category_id: categoryId });
+  if (error) throw error;
+}
+
+// Revealed pairs for the public event page / TV (rows from
+// public_partner_draw; see pairsFromPublicRows in utils/partnerDraw.js).
+export async function listPublicPartnerDraw(eventId, categoryId = null) {
+  const { data, error } = await supabase.rpc('public_partner_draw', { p_event_id: eventId, p_category_id: categoryId });
+  if (error) throw error;
+  return data || [];
 }

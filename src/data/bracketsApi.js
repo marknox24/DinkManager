@@ -17,6 +17,8 @@ import { sequenceFor } from '../utils/matchSequence';
 import { compareMatchCode } from '../utils/match';
 import { getDeviceId } from '../lib/deviceId';
 import { computeReadySingleEliminationMatches } from '../utils/bracketTree';
+import { uniformMatchRows } from '../utils/forfeit';
+import { expectedMatchCount, isDoubleElimination, planDoubleEliminationRound1, readMeta, resolveBracket, toInsertRows } from '../utils/doubleElimination';
 
 // ---------------------------------------------------------------------------
 // OFFLINE-SYNC-AWARE MATCH WRITES
@@ -105,7 +107,7 @@ export async function getBracketAssignmentsForEvent(categoryIds) {
   const bracketMap = new Map(brackets.map((b) => [b.id, b.letter]));
   const { data: teams, error: teamErr } = await supabase
     .from('teams')
-    .select('registration_id, bracket_id')
+    .select('registration_id, registration2_id, bracket_id')
     .in('bracket_id', brackets.map((b) => b.id))
     .not('registration_id', 'is', null);
   if (teamErr) throw teamErr;
@@ -113,6 +115,8 @@ export async function getBracketAssignmentsForEvent(categoryIds) {
   const assignments = {};
   teams.forEach((t) => {
     assignments[t.registration_id] = bracketMap.get(t.bracket_id);
+    // The second player of a random partner pair has their own registration.
+    if (t.registration2_id) assignments[t.registration2_id] = bracketMap.get(t.bracket_id);
   });
   return assignments;
 }
@@ -139,7 +143,17 @@ export function computeBracketProgress(category, brackets, teams, matches) {
     const expectedTotal = template
       ? expectedTemplateMatches(template, b.letter, teamCount, effectiveGames(teamCount, games))
       : expectedRoundRobin(teamCount, isDouble, games).total;
-    const totalMatches = actual ? actual.total : expected ? expectedTotal : 0;
+    let totalMatches = actual ? actual.total : expected ? expectedTotal : 0;
+    // Double Elimination creates matches as results come in, so the rows so
+    // far undercount: the bracket always plays 2n - 2 (n = the teams it was
+    // drawn with), plus the reset match once it's needed.
+    if (isDoubleElimination(category?.format)) {
+      const bracketMatches = matches.filter((m) => m.bracket_id === b.id && m.status !== 'canceled');
+      const meta = readMeta(bracketMatches);
+      const drawn = meta ? meta.seeds.length : teams.filter((t) => t.bracket_id === b.id && !t.withdrawn_at).length;
+      const resetPlayed = bracketMatches.some((m) => m.elim_side === 'grand_final_reset');
+      totalMatches = Math.max(actual ? actual.total : 0, expectedMatchCount(drawn, { reset: resetPlayed }));
+    }
     const completedCount = actual ? actual.completed : 0;
     return { bracket_id: b.id, letter: b.letter, kind: b.kind, teamCount, totalMatches, completedCount, remaining: totalMatches - completedCount, expected };
   });
@@ -164,8 +178,8 @@ export async function getBracketProgressForCategory(categoryId) {
   const bracketIds = brackets.map((b) => b.id);
 
   const [{ data: teams, error: teamErr }, { data: matches, error: matchErr }] = await Promise.all([
-    supabase.from('teams').select('id, bracket_id').in('bracket_id', bracketIds),
-    supabase.from('matches').select('id, bracket_id, team_a_id, team_b_id, status').in('bracket_id', bracketIds),
+    supabase.from('teams').select('id, bracket_id, withdrawn_at').in('bracket_id', bracketIds),
+    supabase.from('matches').select('id, bracket_id, team_a_id, team_b_id, status, elim_side, elim_meta').in('bracket_id', bracketIds),
   ]);
   if (teamErr) throw teamErr;
   if (matchErr) throw matchErr;
@@ -194,6 +208,8 @@ export async function generateBrackets(categoryId, grouping) {
         created_at: new Date(drawStart + drawn++).toISOString(),
         bracket_id: bracket.id,
         registration_id: reg.id,
+        // A random partner pair (pairsAsEntries in utils/partnerDraw.js).
+        registration2_id: reg.registration2_id || null,
         player1_name: reg.player_name,
         player2_name: reg.player2_name || null,
         club_name: reg.club_name || null,
@@ -238,6 +254,7 @@ export async function addPlayerToBracket(bracketId, registration) {
     .insert({
       bracket_id: bracketId,
       registration_id: registration.id,
+      registration2_id: registration.registration2_id || null,
       player1_name: registration.player_name,
       player2_name: registration.player2_name || null,
       club_name: registration.club_name || null,
@@ -690,7 +707,7 @@ export async function getPreviewLiveSnapshot(eventId, categoryId) {
 // (categories.match_sequences, by team count) — the Generate popup passes
 // what the organizer just picked so the preview shows it before saving.
 export async function planMatchListForCategory(categoryId, { sequences } = {}) {
-  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team, match_sequences').eq('id', categoryId).single();
+  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team, match_sequences, elim_grand_final_reset').eq('id', categoryId).single();
   if (catErr) throw catErr;
   const format = category.format || '';
   const isDouble = /double round robin/i.test(format);
@@ -764,6 +781,14 @@ export async function planMatchListForCategory(categoryId, { sequences } = {}) {
       rows: planRoundRobin(brackets, teamsByBracket, isDouble, gamesByBracket, sequencesByBracket),
       byes: [],
     };
+  }
+  // Double Elimination: seeds are this same draw order; byes go to the top
+  // seeds (see utils/doubleElimination.js). Teams that already withdrew are
+  // left out of the seeding, the same as Single Elimination's draw.
+  if (isDoubleElimination(format)) {
+    const reset = category.elim_grand_final_reset !== false;
+    const { rows, byes } = planDoubleEliminationRound1(brackets, teams, { reset });
+    return { kind: 'double_elimination', isDouble: false, reset, brackets, teams: allTeams, gamesByBracket: {}, rows, byes };
   }
   const { rows, byes } = planSingleEliminationRound1(brackets, teams);
   return { kind: 'single_elimination', isDouble: false, brackets, teams: allTeams, gamesByBracket: {}, rows, byes };
@@ -966,7 +991,12 @@ export async function advanceSingleEliminationBracket(bracketId) {
     const { data: bracket, error: bracketErr } = await supabase.from('brackets').select('id, letter, category_id').eq('id', bracketId).single();
     if (bracketErr || !bracket) return;
     const { data: category, error: catErr } = await supabase.from('categories').select('format').eq('id', bracket.category_id).single();
-    if (catErr || category?.format !== 'Single Elimination') return;
+    if (catErr) return;
+    if (isDoubleElimination(category?.format)) {
+      await advanceDoubleEliminationBracket(bracket);
+      return;
+    }
+    if (category?.format !== 'Single Elimination') return;
 
     // A row inserted already closed (a walkover) can make the next round
     // ready straight away, so keep going until a pass closes nothing. The
@@ -990,13 +1020,15 @@ export async function advanceSingleEliminationBracket(bracketId) {
       // point the bracket tree's connector lines at the wrong match. See
       // that function's codeNumber comment for the full reasoning.
       const finishedAt = new Date().toISOString();
-      const rows = ready.map(({ codeNumber, ...r }) => ({
-        bracket_id: bracketId,
-        status: 'scheduled',
-        ...r,
-        match_code: `${bracket.letter}${codeNumber}`,
-        ...(r.status === 'completed' ? { finished_at: finishedAt } : {}),
-      }));
+      const rows = uniformMatchRows(
+        ready.map(({ codeNumber, ...r }) => ({
+          bracket_id: bracketId,
+          status: 'scheduled',
+          ...r,
+          match_code: `${bracket.letter}${codeNumber}`,
+          ...(r.status === 'completed' ? { finished_at: finishedAt } : {}),
+        }))
+      );
       // Two organizers finishing a round together both get here; the unique
       // index on (bracket_id, match_code) keeps the first copy of each match.
       const { error: insertErr } = await supabase.from('matches').upsert(rows, { onConflict: 'bracket_id,match_code', ignoreDuplicates: true });
@@ -1011,6 +1043,40 @@ export async function advanceSingleEliminationBracket(bracketId) {
   }
 }
 
+// Every knockout bracket moves on through this one name — Single and Double
+// Elimination alike (advanceSingleEliminationBracket picks by format).
+export const advanceKnockoutBracket = advanceSingleEliminationBracket;
+
+// Double Elimination's version of the loop above: works out, from the
+// seeding saved on Round 1 and the rows so far, which matches can be created
+// now (see resolveBracket in utils/doubleElimination.js), inserts them, and
+// keeps going while a walkover closes one straight away. Never throws — a
+// finish write must not fail because of this.
+async function advanceDoubleEliminationBracket(bracket) {
+  for (let pass = 0; pass < 64; pass++) {
+    const [{ data: bracketMatches, error: matchErr }, { data: bracketTeams, error: teamErr }] = await Promise.all([
+      supabase
+        .from('matches')
+        .select('id, team_a_id, team_b_id, round_number, match_code, status, winner_team_id, result_type, elim_side, elim_meta')
+        .eq('bracket_id', bracket.id)
+        .neq('status', 'canceled'),
+      supabase.from('teams').select('id, withdrawn_at').eq('bracket_id', bracket.id),
+    ]);
+    if (matchErr || teamErr || !bracketMatches) return;
+    const meta = readMeta(bracketMatches);
+    if (!meta) return;
+    const { ready } = resolveBracket(meta, bracketMatches, bracketTeams || []);
+    if (ready.length === 0) return;
+    const rows = toInsertRows(ready, bracket);
+    const { error: insertErr } = await supabase.from('matches').upsert(rows, { onConflict: 'bracket_id,match_code', ignoreDuplicates: true });
+    if (insertErr) {
+      console.error('advanceDoubleEliminationBracket insert failed', insertErr);
+      return;
+    }
+    if (!rows.some((r) => r.status === 'completed')) return;
+  }
+}
+
 // Single elimination Round 1 only: pairs teams sequentially per bracket
 // (1v2, 3v4, ...), rounded up to the bracket's next power of two — however
 // many leftover teams that takes get a bye (no Round 1 row) rather than an
@@ -1022,7 +1088,7 @@ export async function advanceSingleEliminationBracket(bracketId) {
 export async function generateSingleEliminationRound1(categoryId) {
   const { rows, byes } = await planMatchListForCategory(categoryId);
   if (rows.length === 0) throw new Error('Not enough teams to generate matches.');
-  const { data, error } = await supabase.from('matches').insert(rows).select();
+  const { data, error } = await supabase.from('matches').insert(uniformMatchRows(rows)).select();
   if (error) throw error;
   // A bracket with more byes than real Round 1 matches has leftover byes
   // that pair with EACH OTHER (see interleaveRound1Slots in bracketTree.js)
@@ -1033,7 +1099,7 @@ export async function generateSingleEliminationRound1(categoryId) {
   await Promise.all([...new Set(rows.map((r) => r.bracket_id))].map((bracketId) => advanceSingleEliminationBracket(bracketId)));
   return {
     matches: data,
-    byes: byes.map(({ bracket, team }) => ({ letter: bracket.letter, name: team.player2_name ? `${team.player1_name} & ${team.player2_name}` : team.player1_name })),
+    byes: byes.map(({ bracket, team, seed }) => ({ letter: bracket.letter, seed, name: team.player2_name ? `${team.player1_name} & ${team.player2_name}` : team.player1_name })),
   };
 }
 

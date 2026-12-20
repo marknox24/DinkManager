@@ -73,6 +73,7 @@ import { isPermanentRejection } from '../../../lib/syncQueue';
 import { usableCourts } from '../../../utils/courts';
 import { bracketCourtMap, bracketSetOf, bracketSets, categoryCourts, compareForPlay, courtPerBracket, courtsLabel, lettersLabel, playOrderSummary, poolLetters } from '../../../utils/bracketSets';
 import { formatDuration } from '../../../utils/format';
+import { isDoubleElimination, isKnockoutFormat } from '../../../utils/formats';
 import { clearBlockedReason, forfeitResult, hasDependentMatch } from '../../../utils/forfeit';
 import { workloadFromMatches } from '../../../utils/umpireRotation';
 import { liveElapsedSeconds, matchResultLabel, resultTag, teamLabel } from '../../../utils/match';
@@ -87,8 +88,10 @@ function involvesTransfer(m) {
   return Boolean(m.transfer_id || m.team_a?.transferred_in_at || m.team_b?.transferred_in_at);
 }
 
+// Single and Double Elimination: Round 1 is generated, every later match is
+// added as results come in (see advanceKnockoutBracket in bracketsApi.js).
 function isSingleElimFormat(format) {
-  return /single elimination/i.test(format || '');
+  return isKnockoutFormat(format);
 }
 
 export default function MatchListPage() {
@@ -465,11 +468,14 @@ export default function MatchListPage() {
       .forEach((m) => {
       const r = m.round_number || 1;
       const set = setsOn ? bracketSetOf(activeCategory, m.bracket_letter, letters, event) : 0;
-      const key = setsOn ? `${set}:${r}` : r;
-      if (!grouped.has(key)) grouped.set(key, { key, set, round: r, setLetters: sets[set]?.letters ?? null, matches: [] });
+      // Double Elimination plays a winners and a losers round at the same
+      // time (same round_number): each gets its own card, winners first.
+      const side = m.elim_side ? (m.elim_side.startsWith('losers') ? 1 : 0) : 0;
+      const key = setsOn ? `${set}:${r}` : m.elim_side ? `${r}:${m.elim_side.startsWith('losers') ? 'L' : 'W'}` : r;
+      if (!grouped.has(key)) grouped.set(key, { key, set, round: r, side, setLetters: sets[set]?.letters ?? null, matches: [] });
       grouped.get(key).matches.push(m);
     });
-    return [...grouped.values()].sort((a, b) => a.set - b.set || a.round - b.round);
+    return [...grouped.values()].sort((a, b) => a.set - b.set || a.round - b.round || a.side - b.side);
   }, [orderedMatches, showTransferredOnly, setsOn, playSets, activeCategory, letters, event, activeCourt]);
 
   // Score sheets are Round Robin pool play only (see RoundRobinScoreSheet.jsx)
@@ -976,7 +982,7 @@ export default function MatchListPage() {
             <h1 className="font-display text-2xl font-bold text-ink-900">Match List</h1>
             <ConnectionStatusPill />
           </div>
-          <p className="text-sm text-ink-500">Auto-generate the match schedule for round robin and single elimination categories — and any playoff levels set up after pool play</p>
+          <p className="text-sm text-ink-500">Auto-generate the match schedule for round robin, single and double elimination categories — and any playoff levels set up after pool play</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <UmpireResultsBell
@@ -1108,7 +1114,7 @@ export default function MatchListPage() {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {bracketProgress.map((b) => (
                   <span key={b.bracket_id} className="rounded-full bg-ink-50 px-2.5 py-1 text-[11px] font-semibold text-ink-600 ring-1 ring-ink-200">
-                    {b.kind === 'playoff' && activeCategory?.format !== 'Single Elimination' ? 'Playoffs' : `Bracket ${b.letter}`}: {b.completedCount}/{b.totalMatches} ·{' '}
+                    {b.kind === 'playoff' && !isKnockoutFormat(activeCategory?.format) ? 'Playoffs' : `Bracket ${b.letter}`}: {b.completedCount}/{b.totalMatches} ·{' '}
                     {b.remaining} left
                   </span>
                 ))}
@@ -1116,7 +1122,7 @@ export default function MatchListPage() {
             </div>
           )}
 
-          {activeCategory?.format !== 'Single Elimination' && playoffStatus.length > 0 && (
+          {!isKnockoutFormat(activeCategory?.format) && playoffStatus.length > 0 && (
             <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
               <div className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-800">
                 <Trophy size={14} className="text-amber-500" /> Playoffs
@@ -1202,7 +1208,9 @@ export default function MatchListPage() {
                             .map((x) => x.letters.join(', '))
                             .join(', then ')}.`
                         : 'Matches are coded per bracket (A1, B1, A2, ...) and alternate across brackets round by round.'
-                      : 'Later rounds are played from the Brackets page once Round 1 results are in.'}
+                      : isDoubleElimination(activeCategory.format)
+                        ? 'Seeded by draw order (1 v 16, 8 v 9 ...); byes go to the top seeds. Every next match, in the winners and the losers bracket, is added here as results come in. Everyone is out after two losses.'
+                        : 'Later rounds are played from the Brackets page once Round 1 results are in.'}
                   </p>
                   <button
                     onClick={() => (blockIfLocked() ? null : setGeneratePreviewOpen(true))}

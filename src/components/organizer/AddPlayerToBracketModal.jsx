@@ -4,6 +4,7 @@ import Modal from '../ui/Modal';
 import { inputClass } from '../ui/FormField';
 import { useToast } from '../../context/ToastContext';
 import { listRegistrations } from '../../data/eventsApi';
+import { pairsAsEntries } from '../../utils/partnerDraw';
 import { addPlayerToBracket, getBracketAssignmentsForEvent, getBracketProgressForCategory, listBracketsForCategory } from '../../data/bracketsApi';
 
 function teamLabel(reg) {
@@ -40,7 +41,14 @@ export default function AddPlayerToBracketModal({ eventId, categories, onAdded, 
     Promise.all([listRegistrations(eventId), getBracketAssignmentsForEvent(categories.map((c) => c.id))])
       .then(([regs, assign]) => {
         if (cancelled) return;
-        setRegistrations(regs.filter((r) => r.status === 'approved'));
+        const approved = regs.filter((r) => r.status === 'approved');
+        // Random partner categories join brackets as drawn pairs (one entry
+        // per pair); a player without a partner yet isn't offered.
+        const randomIds = new Set(categories.filter((c) => c.random_partner).map((c) => c.id));
+        setRegistrations([
+          ...approved.filter((r) => !randomIds.has(r.category_id)),
+          ...pairsAsEntries(approved.filter((r) => randomIds.has(r.category_id))),
+        ]);
         setAssignments(assign);
       })
       .catch((e) => pushToast(e.message, 'error'))

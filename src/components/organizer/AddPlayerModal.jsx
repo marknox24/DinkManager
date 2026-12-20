@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import Modal from '../ui/Modal';
 import FormField, { inputClass } from '../ui/FormField';
@@ -11,17 +11,24 @@ function isDoublesFormat(matchType) {
 export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, onClose }) {
   const [categoryId, setCategoryId] = useState(defaultCategoryId || categories[0]?.id || '');
   const [player1, setPlayer1] = useState('');
+  const nameRef = useRef(null);
   const [player2, setPlayer2] = useState('');
   const [clubName, setClubName] = useState('');
+  const [rating, setRating] = useState('');
   const [saving, setSaving] = useState(false);
   const [addedCount, setAddedCount] = useState(0);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
-  const isDoubles = isDoublesFormat(selectedCategory?.match_type);
-  const canSave = player1.trim() && (!isDoubles || player2.trim()) && categoryId;
+  // Random partner categories take one player per entry; partners are drawn
+  // on the Brackets page. The category is the player's level (3.0, 3.5...).
+  const isRandomPartner = Boolean(selectedCategory?.random_partner);
+  const isDoubles = isDoublesFormat(selectedCategory?.match_type) && !isRandomPartner;
+  const ratingValue = rating.trim() === '' ? null : Number(rating);
+  const ratingOk = ratingValue == null || (Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10);
+  const canSave = player1.trim() && (!isDoubles || player2.trim()) && categoryId && ratingOk;
 
   const handleAdd = async () => {
-    if (!canSave) return;
+    if (!canSave || saving) return;
     setSaving(true);
     try {
       await onAdd({
@@ -29,11 +36,14 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
         player_name: player1.trim(),
         player2_name: isDoubles ? player2.trim() : null,
         club_name: clubName.trim() || null,
+        ...(isRandomPartner && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
       });
       setAddedCount((c) => c + 1);
       setPlayer1('');
       setPlayer2('');
       setClubName('');
+      setRating('');
+      nameRef.current?.focus();
     } catch {
       // The parent already surfaced why (toast or upgrade prompt); leaving
       // the fields filled lets the organizer retry without retyping.
@@ -42,26 +52,40 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
     }
   };
 
+  // Enter adds the player and goes back to the name field, for quick entry.
+  const onEnter = (e) => {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      handleAdd();
+    }
+  };
+
   return (
     <Modal open onClose={onClose} title="Add player" icon={UserPlus} maxWidth="max-w-md">
       <div className="flex flex-col gap-4">
-        <FormField label="Category">
+        <FormField label="Category" hint={isRandomPartner ? 'Random partner: the category is the player’s level. Add one player at a time.' : undefined}>
           <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name} ({c.match_type})
+                {c.name} ({c.random_partner ? 'random partner' : c.match_type})
               </option>
             ))}
           </Select>
         </FormField>
 
         <FormField label={isDoubles ? 'Player 1 name' : 'Player name'}>
-          <input value={player1} onChange={(e) => setPlayer1(e.target.value)} className={inputClass} autoFocus />
+          <input ref={nameRef} value={player1} onChange={(e) => setPlayer1(e.target.value)} onKeyDown={onEnter} className={inputClass} autoFocus />
         </FormField>
 
         {isDoubles && (
           <FormField label="Player 2 name">
             <input value={player2} onChange={(e) => setPlayer2(e.target.value)} className={inputClass} />
+          </FormField>
+        )}
+
+        {isRandomPartner && (
+          <FormField label="Rating" hint="Optional, e.g. 3.25. Used to balance partners." error={ratingOk ? undefined : 'Enter a rating between 0 and 10.'}>
+            <input value={rating} onChange={(e) => setRating(e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" placeholder="e.g. 3.25" onKeyDown={onEnter} className={inputClass} />
           </FormField>
         )}
 

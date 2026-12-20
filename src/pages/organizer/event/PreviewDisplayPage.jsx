@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { AlertTriangle, Clock, Crown, Radio, Timer, Trophy } from 'lucide-react';
+import { AlertTriangle, Clock, Crown, Radio, Shuffle, Timer, Trophy } from 'lucide-react';
 import {
   loadPublicEventBundle,
 } from '../../../data/eventsApi';
@@ -39,6 +39,10 @@ import { matchLevelLabel } from '../../../data/playoffApi';
 import { categoryLadder } from '../../../utils/playoffLadder';
 import { bracketTreeApplies, buildBracketTreesForCategory, treeHasRealMatch } from '../../../utils/bracketTree';
 import BracketTreeView from '../../../components/brackets/BracketTreeView';
+import { PartnerReveal, usePartnerDraw } from '../../../components/brackets/PartnerRevealView';
+import { revealDurationMs } from '../../../utils/partnerDraw';
+import { podiumFromStandings, podiumFromTree } from '../../../utils/podium';
+import PodiumBar from '../../../components/brackets/PodiumBar';
 
 // Live data (brackets/teams/matches/live courts) polls this often. The
 // event/category/sponsors barely change during a tournament, so they're
@@ -127,6 +131,8 @@ export default function PreviewDisplayPage() {
   const [matches, setMatches] = useState([]);
   const [liveMatches, setLiveMatches] = useState([]);
   const [sponsors, setSponsors] = useState([]);
+  // Random partner categories: the partner draw (polled; see usePartnerDraw).
+  const { pairs: partnerPairs } = usePartnerDraw(eventId, categoryId);
   // 'loading' (first attempt still in flight) | 'ok' (event + category
   // resolved at least once) | 'not_public' (a signed-out visitor on a draft
   // event — the RLS policies in schema.sql hide it) | 'missing' (the
@@ -417,6 +423,28 @@ export default function PreviewDisplayPage() {
   // space. Round Robin / pool-only categories (no tree) are unaffected.
   const isSingleElim = categoryTrees.length > 0;
 
+  // Awarding: Champion / 1st / 2nd runner-up once a bracket is decided (see
+  // utils/podium.js). Knockout formats read the trees — with a playoff
+  // ladder only its tree counts, the pools before it aren't final. Round
+  // Robin reads each finished bracket's standings.
+  const podiums = useMemo(() => {
+    if (!category) return [];
+    if (bracketTreeApplies(category)) {
+      const playoffs = categoryTrees.find((t) => t.key === 'PO');
+      return (playoffs ? [playoffs] : categoryTrees).map(podiumFromTree).filter(Boolean);
+    }
+    return standingsByBracket
+      .map(({ bracket, ranked }) =>
+        podiumFromStandings({
+          key: bracket.id,
+          title: `Bracket ${bracket.letter}`,
+          ranked: ranked.map((t) => ({ ...t, label: teamLabel(t) })),
+          matches: matches.filter((m) => m.bracket_id === bracket.id),
+        })
+      )
+      .filter(Boolean);
+  }, [category, categoryTrees, standingsByBracket, matches]);
+
   const nextMatches = useMemo(() => matches.filter((m) => m.status === 'scheduled').slice(0, 3), [matches]);
 
   const recentWinners = useMemo(
@@ -536,6 +564,11 @@ export default function PreviewDisplayPage() {
     );
   };
 
+  // The partner screen takes over until matches exist, and always while a
+  // reveal is playing (so the room sees it even mid-event).
+  const partnerRevealPlaying =
+    partnerPairs.length > 0 && Date.now() < new Date(partnerPairs[0].drawnAt).getTime() + revealDurationMs(partnerPairs.length);
+  const showPartnerScreen = Boolean(category?.random_partner) && (partnerRevealPlaying || matches.length === 0);
   const cardClass = 'rounded-3xl border border-white/60 bg-white/95 shadow-[0_8px_30px_rgb(0,0,0,0.05)] lg:bg-white/80 lg:backdrop-blur-xl';
 
   return (
@@ -658,13 +691,42 @@ export default function PreviewDisplayPage() {
         </div>
       )}
 
-      {isWide && isSingleElim ? (
+      {showPartnerScreen ? (
+        <div className={`mt-3 flex min-h-0 flex-1 flex-col overflow-hidden sm:mt-4 ${cardClass}`}>
+          <div className="flex shrink-0 items-center justify-between border-b border-ink-100/70 px-4 py-3 sm:px-6">
+            <span className="flex items-center gap-2 font-display text-base font-extrabold text-ink-900 sm:text-lg">
+              <Shuffle size={18} className="text-brand-600" /> Partners · {category?.name}
+            </span>
+            <span className="text-xs font-semibold text-ink-400">
+              {partnerPairs.length > 0 ? `${partnerPairs.length} pairs · brackets next` : 'Random partner'}
+            </span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+            {partnerPairs.length > 0 ? (
+              <PartnerReveal pairs={partnerPairs} variant="tv" />
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-3 py-10 text-center">
+                <Shuffle size={36} className="animate-pulse-soft text-brand-500" />
+                <p className="font-display text-2xl font-extrabold text-ink-900 sm:text-4xl">Partner draw coming up</p>
+                <p className="max-w-md text-sm text-ink-500 sm:text-base">
+                  Everyone signed up alone. Partners will be revealed here, one pair at a time.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : isWide && isSingleElim ? (
         // Single Elimination, wide/TV only: the bracket tree is the only
         // thing that matters here, so it gets the entire remaining height
         // to itself — no standings/next-match/recent-winner/sponsor strip
         // competing with it (that secondary strip is deliberately not shown
         // for this format; the bottom sponsor ticker below is unaffected).
         <div className="mt-2 flex min-h-0 flex-1 flex-col">
+          {podiums.length > 0 && (
+            <div className={`mb-2 shrink-0 p-2 ${cardClass}`}>
+              <PodiumBar podiums={podiums} />
+            </div>
+          )}
           {treesPage.map((tree) => (
             <div key={tree.key} className={`flex min-h-0 flex-1 flex-col overflow-hidden ${cardClass}`}>
               <div className="flex shrink-0 items-center justify-between border-b border-ink-100/70 px-4 py-2">
@@ -686,6 +748,11 @@ export default function PreviewDisplayPage() {
       ) : (
         <div className="mt-3 flex flex-col gap-3 sm:mt-4 sm:gap-4 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-4">
         <div className="flex flex-col lg:col-span-3 lg:min-h-0">
+          {podiums.length > 0 && (
+            <div className={`mb-3 shrink-0 p-2 sm:mb-4 sm:p-2.5 ${cardClass}`}>
+              <PodiumBar podiums={podiums} compact={!isWide} />
+            </div>
+          )}
           {standingsByBracket.length === 0 ? (
             <div className="rounded-3xl border border-white/60 bg-white/95 p-10 text-center text-sm text-ink-400 shadow-sm lg:bg-white/70 lg:backdrop-blur-xl">
               No brackets drawn yet for this category.

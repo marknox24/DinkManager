@@ -7,6 +7,7 @@ import { bracketCourtMap, bracketSetOf, bracketSets, playOrderSummary, poolLette
 import { listMatchesForCategory, planMatchListForCategory } from '../../data/bracketsApi';
 import { MATCH_STATUS, expectedRoundRobin, matchCounts, progressLabel } from '../../utils/scheduling';
 import { resultTag, teamLabel } from '../../utils/match';
+import { doubleEliminationLabel, expectedMatchCount } from '../../utils/doubleElimination';
 import { SAMPLE_SEQUENCES, sequenceFor } from '../../utils/matchSequence';
 import { loadMySequences, saveMySequence } from '../../data/matchSequencesApi';
 import { useToast } from '../../context/ToastContext';
@@ -233,7 +234,15 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
                 <p className="font-display text-sm font-bold uppercase tracking-wide text-ink-900">{category.name}</p>
                 <p className="text-xs text-ink-500">
                   {view.teamCount} {view.teamCount === 1 ? 'team' : 'teams'} · {view.total} total {view.total === 1 ? 'match' : 'matches'}
-                  {isTemplate ? ` · ${plan.template.label}` : isRR ? (plan.isDouble ? ' · Double Round Robin' : ' · Round Robin') : ' · Single Elimination, Round 1'}
+                  {isTemplate
+                    ? ` · ${plan.template.label}`
+                    : isRR
+                      ? plan.isDouble
+                        ? ' · Double Round Robin'
+                        : ' · Round Robin'
+                      : plan.kind === 'double_elimination'
+                        ? ` · Double Elimination, seeded by draw order · ${view.sections.reduce((sum, x) => sum + expectedMatchCount(x.teams.filter((t) => !t.withdrawn_at).length), 0)} matches in all${plan.reset ? ' (+1 per bracket if the Grand Final needs a reset)' : ''}`
+                        : ' · Single Elimination, Round 1'}
                 </p>
               </div>
               {isProgress ? (
@@ -363,7 +372,7 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
                   {rounds.map((round) => (
                     <div key={round.number ?? 'other'}>
                       <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-400">
-                        {round.number != null ? `Round ${round.number}` : 'Other matches'}
+                        {round.number != null ? (doubleEliminationLabel(round.matches[0]) ?? `Round ${round.number}`) : 'Other matches'}
                       </p>
                       <ul className="flex flex-col gap-1">
                         {round.matches.map((m) => (
@@ -377,6 +386,7 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
                           ))}
                         {!isRR &&
                           !isProgress &&
+                          round === rounds[0] &&
                           seByes.map((t) => (
                             <li key={t.id} className="px-2.5 text-[11px] text-ink-400">
                               Bye: {teamLabel(t)}

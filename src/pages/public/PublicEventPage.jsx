@@ -32,6 +32,7 @@ import WhosPlayingSection, { PlayersStrip } from '../../components/public/WhosPl
 import { usePublicRoster } from '../../hooks/usePublicRoster';
 import MatchScheduleView from '../../components/schedule/MatchScheduleView';
 import BracketView from '../../components/brackets/BracketView';
+import PartnerRevealView from '../../components/brackets/PartnerRevealView';
 import { bracketTreeApplies } from '../../utils/bracketTree';
 import QualificationPanel from '../../components/public/QualificationPanel';
 import { savedRegistrations, statusPath } from '../../utils/refunds';
@@ -111,7 +112,8 @@ function CategoryCard({ cat, count, closed, myReg, onViewDetails }) {
         {myReg && <RegistrationStatusBadge status={myReg.status} />}
       </div>
       <div className={`mt-1 text-xs text-ink-500 ${muted}`}>
-        {cat.match_type} &middot; {cat.format} &middot; {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
+        {cat.random_partner ? `${cat.match_type} (random partner, sign up alone)` : cat.match_type} &middot; {cat.format} &middot;{' '}
+        {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
         {cat.max_slots ? ` · ${activeCount}/${cat.max_slots} slots` : ''}
       </div>
       {cat.max_slots != null && cat.max_slots > 0 && (
@@ -170,7 +172,8 @@ function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
           <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${availabilityTone(closed, waitlist)}`}>{availabilityLabel(closed, waitlist)}</span>
           {myReg && <RegistrationStatusBadge status={myReg.status} />}
           <span className="text-xs text-ink-500">
-            {cat.match_type} &middot; {cat.format} &middot; {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
+            {cat.random_partner ? `${cat.match_type} (random partner, sign up alone)` : cat.match_type} &middot; {cat.format} &middot;{' '}
+        {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
             {cat.max_slots ? ` · ${activeCount}/${cat.max_slots} slots` : ''}
           </span>
         </div>
@@ -433,6 +436,8 @@ export default function PublicEventPage() {
     { id: 'policies', label: 'Policies', content: policyContent.length > 0 ? policyContent : null },
     { id: 'announcements', label: 'Announcements', content: event.announcements },
     { id: 'faq', label: 'FAQ', content: event.faq },
+    // Random partner categories: the live partner draw and "Find my partner".
+    { id: 'partners', label: 'Partners', content: categories.some((c) => c.random_partner) },
     { id: 'matches', label: 'Match Schedule', content: categories.length > 0 },
     { id: 'bracket', label: 'Bracket View', content: categories.some(bracketTreeApplies) },
   ].filter((s) => s.content);
@@ -664,6 +669,8 @@ export default function PublicEventPage() {
                     </div>
                   ) : s.id === 'faq' ? (
                     <FaqAccordion raw={s.content} />
+                  ) : s.id === 'partners' ? (
+                    <PartnerRevealView event={event} categories={categories} />
                   ) : s.id === 'matches' ? (
                     <MatchScheduleView event={event} categories={categories} mode="public" />
                   ) : s.id === 'bracket' ? (

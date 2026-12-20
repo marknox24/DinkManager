@@ -21,6 +21,7 @@ import {
   StickyNote,
   Trash2,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -64,6 +65,8 @@ import { offeredShirtSizes, shirtSizeLine, tallyShirtSizes } from '../../../util
 import ShirtSizeTally from '../../../components/organizer/ShirtSizeTally';
 import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/player/RegistrationStatusBadge';
 import { PLAN_LIMITS } from '../../../data/plans';
+import Select from '../../../components/ui/Select';
+import { formatRating, ratingBands, ratingOf } from '../../../utils/partnerDraw';
 
 // Lazy: both pull in xlsx/jspdf (via utils/excel.js and utils/pdf.js), which
 // together are several hundred KB — no reason to fetch that until the
@@ -127,6 +130,20 @@ function CategorySection({
   onTransfer,
   isFiltering,
 }) {
+  // Random partner categories list players one by one, with their rating and
+  // (once drawn) their partner. Sort by rating / show one rating band.
+  const randomPartner = Boolean(cat.random_partner);
+  const [ratingSort, setRatingSort] = useState(false);
+  const [band, setBand] = useState('all');
+  const partnerName = useMemo(() => new Map(catRegs.map((r) => [r.id, r.player_name])), [catRegs]);
+  const bands = useMemo(() => (randomPartner ? ratingBands(catRegs).map(([k]) => k) : []), [randomPartner, catRegs]);
+  const shownRegs = useMemo(() => {
+    if (!randomPartner) return visibleRegs;
+    let list = band === 'all' ? visibleRegs : visibleRegs.filter((r) => ratingBands([r])[0][0] === band);
+    if (ratingSort) list = [...list].sort((a, b) => (ratingOf(b) ?? -1) - (ratingOf(a) ?? -1));
+    return list;
+  }, [randomPartner, visibleRegs, band, ratingSort]);
+  const pairedCount = randomPartner ? catRegs.filter((r) => r.partner_order != null).length : 0;
   return (
     <div className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-sm">
       <div className="flex flex-col gap-2.5 border-b border-ink-100 bg-ink-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5">
@@ -137,6 +154,11 @@ function CategorySection({
             {catRegs.length} registered
             {cat.max_slots ? ` · max ${cat.max_slots}` : ''}
           </span>
+          {randomPartner && (
+            <span className="flex items-center gap-1 whitespace-nowrap rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-200">
+              <Shuffle size={11} /> Random partner{pairedCount ? ` · ${pairedCount / 2} pairs drawn` : ' · partners not drawn yet'}
+            </span>
+          )}
           {playerCap != null && (
             <span
               title={approved > playerCap ? `Over this event's ${planLabel} limit — added before the limit was enforced` : undefined}
@@ -170,15 +192,36 @@ function CategorySection({
             onClick={onDrawBrackets}
             className="press-scale flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-50 px-3 py-1.5 text-[11px] font-bold text-brand-700 hover:bg-brand-100"
           >
-            <Shuffle size={12} /> Draw brackets
+            <Shuffle size={12} /> {randomPartner && !pairedCount ? 'Draw partners' : 'Draw brackets'}
           </button>
         </div>
       </div>
+      {randomPartner && !isCollapsed && catRegs.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2 text-xs sm:px-5">
+          <span className="font-semibold text-ink-500">Rating</span>
+          <Select value={band} onChange={(e) => setBand(e.target.value)} className="h-8 rounded-full border border-ink-200 bg-white pl-3 text-xs font-semibold text-ink-700 focus:border-brand-400 focus:outline-none" aria-label="Show rating band">
+            <option value="all">All ratings</option>
+            {bands.map((b) => (
+              <option key={b} value={b}>
+                {b === 'Unrated' ? 'Unrated' : `${b} – ${(Number(b) + 0.49).toFixed(2)}`}
+              </option>
+            ))}
+          </Select>
+          <button
+            type="button"
+            onClick={() => setRatingSort((v) => !v)}
+            aria-pressed={ratingSort}
+            className={`press-scale rounded-full px-3 py-1.5 font-bold ring-1 ${ratingSort ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50'}`}
+          >
+            Highest rating first
+          </button>
+        </div>
+      )}
       <div className="grid transition-[grid-template-rows] duration-300 ease-out" style={{ gridTemplateRows: isCollapsed ? '0fr' : '1fr' }}>
         <div className="overflow-hidden">
           {catRegs.length === 0 ? (
             <div className="px-5 py-8 text-center text-sm text-ink-400">No registrations yet.</div>
-          ) : visibleRegs.length === 0 ? (
+          ) : shownRegs.length === 0 ? (
             <div className="px-5 py-8 text-center text-sm text-ink-400">
               No registrations match your {isFiltering ? 'search or filter' : 'filter'}.
             </div>
@@ -197,7 +240,7 @@ function CategorySection({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleRegs.map((r) => {
+                  {shownRegs.map((r) => {
                     const status = (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <RegistrationStatusBadge status={r.status} />
@@ -243,7 +286,11 @@ function CategorySection({
                     const menuItems = [
                       { label: regNotes.length ? `Notes (${regNotes.length})` : 'Add note', icon: StickyNote, onClick: () => onReview(r, 'notes') },
                       { label: 'Edit details', icon: Pencil, onClick: () => onEdit(r) },
-                      ...(onTransfer && r.status === 'approved' ? [{ label: 'Transfer category', icon: ArrowLeftRight, onClick: () => onTransfer(r) }] : []),
+                      // A player with a drawn partner moves with Edit details (which
+                      // leaves the pair); Transfer would split a team's matches.
+                      ...(onTransfer && r.status === 'approved' && !r.partner_registration_id
+                        ? [{ label: 'Transfer category', icon: ArrowLeftRight, onClick: () => onTransfer(r) }]
+                        : []),
                       // Any status can be changed to any other (e.g. a refund made by
                       // mistake goes back to Pending or Waitlisted). Approve and Deny
                       // stay as row buttons; taking a placed team out of play waits
@@ -296,10 +343,22 @@ function CategorySection({
                     return (
                       <tr key={r.id} className="border-b border-ink-50">
                         <td className="px-4 py-2.5">
-                          <div className="font-semibold text-ink-800">
-                            {r.player_name}
-                            {r.player2_name ? ` & ${r.player2_name}` : ''}
+                          <div className="flex flex-wrap items-center gap-1.5 font-semibold text-ink-800">
+                            <span>
+                              {r.player_name}
+                              {r.player2_name ? ` & ${r.player2_name}` : ''}
+                            </span>
+                            {randomPartner && ratingOf(r) != null && (
+                              <span className="rounded-full bg-ink-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-ink-600" title="Rating">
+                                {formatRating(r.player_rating)}
+                              </span>
+                            )}
                           </div>
+                          {randomPartner && r.partner_registration_id && partnerName.get(r.partner_registration_id) && (
+                            <div className="flex items-center gap-1 text-xs font-semibold text-brand-700">
+                              <Users size={11} className="shrink-0" /> Partner: {partnerName.get(r.partner_registration_id)}
+                            </div>
+                          )}
                           {(r.player_email || r.phone) && (
                             <div className="break-words text-xs text-ink-400">{[r.player_email, r.phone].filter(Boolean).join(' · ')}</div>
                           )}
@@ -472,7 +531,10 @@ export default function RegistrationsPage() {
   // only on the Approve button is what let a Free Trial event reach 33.
   // The database enforces the same cap (enforce_player_entitlement in
   // schema.sql); this just stops early with an upgrade prompt instead.
-  const remainingSlots = (categoryId) => (playerCap == null ? null : Math.max(0, playerCap - approvedCount(categoryId)));
+  // A random partner category counts solo players, two to an entry, so it
+  // takes twice the plan's players/pairs number (same rule in the database).
+  const capFor = (categoryId) => (playerCap == null ? null : categories.find((c) => c.id === categoryId)?.random_partner ? playerCap * 2 : playerCap);
+  const remainingSlots = (categoryId) => (playerCap == null ? null : Math.max(0, capFor(categoryId) - approvedCount(categoryId)));
 
   const setStatus = async (reg, status) => {
     if (blockIfLocked() || blockIfOffline()) return;
@@ -753,7 +815,7 @@ export default function RegistrationsPage() {
           {/* The date picker sits beside — not inside — the scrolling pill
               row: an overflow-x-auto parent would clip its popover. */}
           <div className="mb-5 flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-full bg-ink-50 p-1">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-full bg-ink-50 p-1 md:min-w-fit">
               {STATUS_FILTERS.map(([id, label]) => (
                 <button
                   key={id}
@@ -769,18 +831,19 @@ export default function RegistrationsPage() {
             <DateRangePicker value={dateRange} onChange={setDateRange} />
           </div>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_320px]">
             <div className="flex flex-col gap-5">
               {categories.map((cat) => {
                 const catRegs = registrations.filter((r) => r.category_id === cat.id);
                 const visibleRegs = catRegs.filter(matchesFilters);
                 const approved = approvedCount(cat.id);
+                const cap = capFor(cat.id);
                 const capTone =
-                  playerCap == null
+                  cap == null
                     ? ''
-                    : approved > playerCap
+                    : approved > cap
                       ? 'bg-rose-50 text-rose-700 ring-rose-200'
-                      : approved === playerCap
+                      : approved === cap
                         ? 'bg-amber-50 text-amber-700 ring-amber-200'
                         : 'bg-white text-ink-500 ring-ink-200';
                 return (
@@ -791,7 +854,7 @@ export default function RegistrationsPage() {
                     visibleRegs={visibleRegs}
                     approved={approved}
                     capTone={capTone}
-                    playerCap={playerCap}
+                    playerCap={cap}
                     planLabel={planLabel}
                     isFiltering={isFiltering}
                     isCollapsed={!isFiltering && collapsedCategoryIds.has(cat.id)}
@@ -819,7 +882,7 @@ export default function RegistrationsPage() {
               )}
             </div>
 
-            <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm lg:sticky lg:top-6 lg:h-fit">
+            <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm xl:sticky xl:top-6 xl:h-fit">
               <div className="mb-3 flex items-center gap-2">
                 <Activity size={15} className="text-ink-400" />
                 <h3 className="font-display text-sm font-bold text-ink-800">Activity feed</h3>

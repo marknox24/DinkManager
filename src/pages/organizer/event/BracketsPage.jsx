@@ -42,6 +42,8 @@ import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLa
 import ConnectionStatusPill from '../../../components/organizer/ConnectionStatusPill';
 import OfflineQueueBanner from '../../../components/organizer/OfflineQueueBanner';
 import RandomizerModal from '../../../components/organizer/RandomizerModal';
+import PartnerDrawPanel, { PartnerSteps } from '../../../components/organizer/PartnerDrawPanel';
+import { isRandomPartner, pairsAsEntries } from '../../../utils/partnerDraw';
 import AddPlayerToBracketModal from '../../../components/organizer/AddPlayerToBracketModal';
 import MoveTeamModal from '../../../components/organizer/MoveTeamModal';
 import TransferBadge from '../../../components/organizer/TransferBadge';
@@ -67,6 +69,7 @@ import { getCustomFormat } from '../../../data/customFormats';
 import { applyManualOrder, hasManualOrder, manualOrderStale, rankWithWithdrawn } from '../../../utils/standings';
 import AdjustStandingsModal from '../../../components/organizer/AdjustStandingsModal';
 import { bracketTreeApplies } from '../../../utils/bracketTree';
+import { isKnockoutFormat } from '../../../utils/formats';
 import BracketView from '../../../components/brackets/BracketView';
 
 // One collapsible section per drawn pool — standings + its own recent
@@ -87,7 +90,7 @@ import BracketView from '../../../components/brackets/BracketView';
 // match the player/pair is in, Completed the completed ones, Remaining the
 // rest. Before a matchlist exists, only the round-robin expectation is
 // known, shown as "expected" with no completed/remaining.
-function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, tieBreakers, onAdjust, teamCounts, isDouble, games, template, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
+function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, tieBreakers, onAdjust, teamCounts, isDouble, games, template, knockoutLabel, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
   // calculated = the tie-breakers alone; rankedTeams also follows the
   // organizer's "Adjust standings" order when one is saved.
   const calculated = useMemo(() => rankWithWithdrawn(teams || [], { matches, order: tieBreakers }), [teams, matches, tieBreakers]);
@@ -163,7 +166,7 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
             </div>
             {progress && (
               <div className="text-xs text-ink-500">
-                {template ? `Template: ${template.label}` : `Target: ${perTeam} games/team`} · {progress.totalMatches} total{' '}
+                {knockoutLabel || (template ? `Template: ${template.label}` : `Target: ${perTeam} games/team`)} · {progress.totalMatches} total{' '}
                 {progress.totalMatches === 1 ? 'match' : 'matches'}
                 {hasList ? (
                   <>
@@ -309,29 +312,31 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
                         {(canMove || canWithdraw || onTransfer) && (
                           <td className="px-3 py-2.5 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              {onTransfer && !t.withdrawn_at && t.registration_id && (
+                              {/* A random partner pair can't move as one registration; redraw partners instead. */}
+                              {onTransfer && !t.withdrawn_at && t.registration_id && !t.registration2_id && (
                                 <button
                                   onClick={() => onTransfer(t)}
                                   title="Transfer to another category"
+                                  aria-label="Transfer"
                                   className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700 transition hover:bg-amber-100 active:scale-[0.97]"
                                 >
-                                  <ArrowLeftRight size={11} /> Transfer
+                                  <ArrowLeftRight size={11} /> <span className="sm:hidden xl:inline">Transfer</span>
                                 </button>
                               )}
                               {canMove && !t.withdrawn_at && (
-                                <button onClick={() => onMove(t, bracket)} className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2.5 py-1 text-[11px] font-bold text-ink-600 transition hover:bg-ink-50 active:scale-[0.97]">
-                                  <ArrowRightLeft size={11} /> Move
+                                <button onClick={() => onMove(t, bracket)} title="Move to another bracket" aria-label="Move" className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2.5 py-1 text-[11px] font-bold text-ink-600 transition hover:bg-ink-50 active:scale-[0.97]">
+                                  <ArrowRightLeft size={11} /> <span className="sm:hidden xl:inline">Move</span>
                                 </button>
                               )}
                               {canWithdraw &&
                                 !t.transferred_out_at &&
                                 (t.withdrawn_at ? (
-                                  <button onClick={() => onReinstate(t)} className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2.5 py-1 text-[11px] font-bold text-ink-600 transition hover:bg-ink-50 active:scale-[0.97]">
-                                    <Undo2 size={11} /> Reinstate
+                                  <button onClick={() => onReinstate(t)} title="Reinstate" aria-label="Reinstate" className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2.5 py-1 text-[11px] font-bold text-ink-600 transition hover:bg-ink-50 active:scale-[0.97]">
+                                    <Undo2 size={11} /> <span className="sm:hidden xl:inline">Reinstate</span>
                                   </button>
                                 ) : (
-                                  <button onClick={() => onWithdraw(t)} className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2.5 py-1 text-[11px] font-bold text-ink-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-[0.97]">
-                                    <UserMinus size={11} /> Withdraw
+                                  <button onClick={() => onWithdraw(t)} title="Withdraw" aria-label="Withdraw" className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2.5 py-1 text-[11px] font-bold text-ink-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-[0.97]">
+                                    <UserMinus size={11} /> <span className="sm:hidden xl:inline">Withdraw</span>
                                   </button>
                                 ))}
                             </div>
@@ -537,6 +542,14 @@ export default function BracketsPage() {
   }, [loadLiveMatches]);
 
   const activeCategory = categories[activeCatIdx];
+  // Random partner categories: players are approved one by one, and the
+  // bracket draw works on the drawn pairs (one entry per pair).
+  const randomPartner = isRandomPartner(activeCategory);
+  const drawEntries = useMemo(() => (randomPartner ? pairsAsEntries(registrations) : registrations), [randomPartner, registrations]);
+  const patchActiveCategory = useCallback(
+    (patch) => setCategories((prev) => prev.map((c) => (c.id === activeCategory?.id ? { ...c, ...patch } : c))),
+    [activeCategory?.id]
+  );
 
   // Which category the loaders below are allowed to write for. Every load
   // remembers the category it started for and drops its result if the
@@ -855,6 +868,11 @@ export default function BracketsPage() {
     const poolBracketIds = new Set(brackets.map((b) => b.id));
     const poolMatches = categoryMatches.filter((m) => poolBracketIds.has(m.bracket_id));
     if (poolMatches.length === 0) return null;
+    // Single/Double Elimination build each next match from results — there
+    // is no full list to compare against, so nothing is ever "missing".
+    if (isKnockoutFormat(activeCategory?.format)) {
+      return { needsUpdate: false, hasResults: poolMatches.some((m) => m.status !== 'scheduled' || m.score_a != null || m.score_b != null || m.court != null) };
+    }
 
     const isDouble = /double round robin/i.test(activeCategory?.format || '');
     const template = getCustomFormat(activeCategory?.format);
@@ -1299,6 +1317,21 @@ export default function BracketsPage() {
                 <RefreshCw size={14} /> Retry
               </button>
             </div>
+          ) : brackets.length === 0 && randomPartner ? (
+            <>
+              <PartnerSteps step={drawEntries.length > 0 ? 3 : registrations.length > 0 ? 2 : 1} />
+              <PartnerDrawPanel
+                event={event}
+                category={activeCategory}
+                categories={categories}
+                registrations={registrations}
+                canDraw={canRedraw && !isLocked}
+                canAddPlayers={can('registrations') && !isLocked}
+                onRegistrationsChanged={loadBrackets}
+                onCategoryPatch={patchActiveCategory}
+                onDrawBrackets={() => setRandomizerOpen(true)}
+              />
+            </>
           ) : brackets.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-ink-200 bg-white p-8 text-center">
               <Shuffle size={22} className="mx-auto mb-2 text-ink-300" />
@@ -1332,6 +1365,7 @@ export default function BracketsPage() {
             </div>
           ) : (
             <>
+              {randomPartner && <PartnerSteps step={matchlistStatus ? 4 : 3} />}
               {bracketsStale && (
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800">
                   <span className="flex items-center gap-2">
@@ -1572,6 +1606,7 @@ export default function BracketsPage() {
                     isDouble={isDoubleRR}
                     games={bracketGames(b)}
                     template={activeTemplate}
+                    knockoutLabel={isKnockoutFormat(activeCategory?.format) ? activeCategory.format : null}
                     canMove={canMove && Boolean(poolsWithTeams) && brackets.length > 1}
                     canWithdraw={canWithdraw}
                     onWithdraw={handleWithdraw}
@@ -1624,7 +1659,7 @@ export default function BracketsPage() {
       {randomizerOpen && activeCategory && (
         <RandomizerModal
           category={activeCategory}
-          registrations={registrations}
+          registrations={drawEntries}
           hasExistingBrackets={brackets.length > 0}
           allowSameClub={!!event.randomizer_allow_same_club}
           onConfirm={handleGenerate}

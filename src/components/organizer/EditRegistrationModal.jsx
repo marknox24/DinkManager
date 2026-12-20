@@ -27,6 +27,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
   const [profile2, setProfile2] = useState(registration.player2_social_url || '');
   const [shirt1, setShirt1] = useState(registration.player1_shirt_size || '');
   const [shirt2, setShirt2] = useState(registration.player2_shirt_size || '');
+  const [rating, setRating] = useState(registration.player_rating == null ? '' : String(registration.player_rating));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -41,10 +42,15 @@ export default function EditRegistrationModal({ registration, categories, inBrac
     setProfile2(registration.player2_social_url || '');
     setShirt1(registration.player1_shirt_size || '');
     setShirt2(registration.player2_shirt_size || '');
+    setRating(registration.player_rating == null ? '' : String(registration.player_rating));
   }, [registration]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
-  const isDoubles = isDoublesFormat(selectedCategory?.match_type);
+  // Random partner: one player per entry; the category is their level.
+  const isRandomPartner = Boolean(selectedCategory?.random_partner);
+  const isDoubles = isDoublesFormat(selectedCategory?.match_type) && !isRandomPartner;
+  const ratingValue = rating.trim() === '' ? null : Number(rating);
+  const ratingOk = ratingValue == null || (Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10);
 
   const handleSave = async () => {
     if (!player1.trim()) return;
@@ -62,6 +68,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
         address: address.trim() || null,
         player_social_url: normalizeProfileUrl(profile1),
         player2_social_url: isDoubles ? normalizeProfileUrl(profile2) : null,
+        ...(isRandomPartner || registration.player_rating != null ? { player_rating: ratingValue == null ? null : Math.round(ratingValue * 100) / 100 } : {}),
         ...(shirtSizes ? { player1_shirt_size: shirt1 || null, player2_shirt_size: isDoubles ? shirt2 || null : null } : {}),
       });
     } finally {
@@ -69,7 +76,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
     }
   };
 
-  const canSave = player1.trim() && (!isDoubles || player2.trim()) && isValidProfileUrl(profile1) && (!isDoubles || isValidProfileUrl(profile2));
+  const canSave = ratingOk && player1.trim() && (!isDoubles || player2.trim()) && isValidProfileUrl(profile1) && (!isDoubles || isValidProfileUrl(profile2));
 
   return (
     <Modal open onClose={onClose} title="Edit registration" icon={UserCog} maxWidth="max-w-lg">
@@ -78,7 +85,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
           <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={inBracket} className={`${inputClass} disabled:bg-ink-50 disabled:text-ink-500`}>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name} ({c.match_type})
+                {c.name} ({c.random_partner ? 'random partner' : c.match_type})
               </option>
             ))}
           </Select>
@@ -86,7 +93,13 @@ export default function EditRegistrationModal({ registration, categories, inBrac
             <p className="mt-1 text-[11px] text-ink-500">Already in a bracket. Use Transfer category to move them with their matches.</p>
           )}
           {selectedCategory?.id !== registration.category_id && (
-            <p className="mt-1 text-[11px] font-semibold text-amber-700">Moving this pair to a different category.</p>
+            <p className="mt-1 text-[11px] font-semibold text-amber-700">
+              {registration.partner_registration_id
+                ? 'Moving this player to another level. Their drawn partner is left without a partner, so redraw partners in both levels.'
+                : isRandomPartner
+                  ? 'Moving this player to a different level.'
+                  : 'Moving this pair to a different category.'}
+            </p>
           )}
         </FormField>
 
@@ -97,6 +110,12 @@ export default function EditRegistrationModal({ registration, categories, inBrac
         {isDoubles && (
           <FormField label="Player 2 name">
             <input value={player2} onChange={(e) => setPlayer2(e.target.value)} className={inputClass} />
+          </FormField>
+        )}
+
+        {isRandomPartner && (
+          <FormField label="Rating" hint="Optional, e.g. 3.25. Used to balance partners." error={ratingOk ? undefined : 'Enter a rating between 0 and 10.'}>
+            <input value={rating} onChange={(e) => setRating(e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" placeholder="e.g. 3.25" className={inputClass} />
           </FormField>
         )}
 

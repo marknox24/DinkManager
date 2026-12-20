@@ -4,6 +4,8 @@
 // it without pulling in the Supabase client, which breaks under the plain
 // `node --test` runner (import.meta.env doesn't exist there).
 
+import { doubleEliminationLabel } from './doubleElimination.js';
+
 // Knockout levels in play order — every stage after the first is fully
 // determined by pool count + advance-per-pool. The check constraint on
 // matches.playoff_stage (schema.sql) lists these same keys.
@@ -44,8 +46,10 @@ export function priorStageOf(kind, ladderKinds) {
 // the pool round-robin round number when it isn't a playoff match. Shared by
 // the Match List round headers, the Start/Log-score modals, and the public
 // Preview Screen so the same match is always described the same way.
+// A Double Elimination match names its side instead ("Losers Round 2").
 export function matchLevelLabel(match) {
-  return match.playoff_stage ? PLAYOFF_STAGES[match.playoff_stage].label : `Round ${match.round_number || 1}`;
+  if (match.playoff_stage) return PLAYOFF_STAGES[match.playoff_stage].label;
+  return doubleEliminationLabel(match) ?? `Round ${match.round_number || 1}`;
 }
 
 // How many knockout levels a { poolPairs, advancePerPool, thirdPlace } plan

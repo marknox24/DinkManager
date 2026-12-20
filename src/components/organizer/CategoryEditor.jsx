@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ImagePlus, ListOrdered, Pencil, Trash2, Trophy } from 'lucide-react';
 import { CURRENCIES, MATCH_FORMATS, MATCH_TYPES } from '../../data/constants';
+import { isDoubleElimination } from '../../utils/formats';
 import { getEventMediaUrl, uploadEventMedia } from '../../data/eventsApi';
 import { PLAYOFF_STAGES, deriveLadderFromPlan } from '../../data/playoffApi';
 import { PPL_LABEL, isPplPlan, semifinalPairing, usesPointsSeeding } from '../../utils/playoffLadder';
@@ -49,8 +50,13 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
 
   const set = (field, value) => setLocal((prev) => ({ ...prev, [field]: value }));
 
+  // Build each save from the newest values, even when two changes land
+  // before React re-renders (otherwise the second save drops the first).
+  const latestRef = useRef(local);
+  latestRef.current = local;
   const commit = (patch) => {
-    const next = { ...local, ...patch };
+    const next = { ...latestRef.current, ...patch };
+    latestRef.current = next;
     setLocal(next);
     onSave(next);
   };
@@ -79,7 +85,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
 
   const isRR = /round robin/i.test(local.format || '');
   const summary = [
-    local.match_type,
+    local.random_partner ? `${local.match_type} (random partner)` : local.match_type,
     local.format,
     local.fee_amount > 0 ? `${local.fee_amount} ${local.fee_currency}` : 'Free',
     local.max_slots ? `Max ${local.max_slots}` : null,
@@ -170,7 +176,8 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                           setCustomMatchType(true);
                           set('match_type', '');
                         } else {
-                          commit({ match_type: e.target.value });
+                          // Random partner is a doubles-only option.
+                          commit({ match_type: e.target.value, ...(/doubles/i.test(e.target.value) ? {} : { random_partner: false }) });
                         }
                       }}
                       className={inputClass}
@@ -230,12 +237,68 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                     </Select>
                   )}
                 </FormField>
+                {isDoubleElimination(local.format) && (
+                  <>
+                    <FormField
+                      label="Grand Final"
+                      hint="Used when Round 1 is generated; a bracket already drawn keeps the choice it was drawn with."
+                    >
+                      <Select
+                        value={local.elim_grand_final_reset === false ? 'single' : 'reset'}
+                        onChange={(e) => commit({ elim_grand_final_reset: e.target.value === 'reset' })}
+                        className={inputClass}
+                      >
+                        <option value="reset">Reset match if needed (everyone loses twice)</option>
+                        <option value="single">One Grand Final match</option>
+                      </Select>
+                    </FormField>
+                    <p className="self-center rounded-xl bg-ink-50 px-3 py-2 text-xs text-ink-600">
+                      Works with any number of players — 6, 10, 12, 14, 16 and more. The bracket rounds up to 4, 8, 16, 32 or 64
+                      spots, and the empty spots are byes for the top seeds (draw order is the seeding).
+                    </p>
+                  </>
+                )}
+                {/doubles/i.test(local.match_type || '') && (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-ink-100 bg-ink-50/60 p-3 sm:col-span-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-ink-900">Random partner</div>
+                        <p className="text-xs text-ink-500">
+                          Players register alone. You draw partners before play (Brackets page), then any format above works as usual.
+                          Turn this on before registration opens.
+                        </p>
+                      </div>
+                      <Switch checked={!!local.random_partner} onChange={(on) => commit({ random_partner: on })} />
+                    </div>
+                    {local.random_partner && (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <FormField label="Pairing" hint="Balanced pairs a stronger player with a weaker one, using ratings.">
+                          <Select
+                            value={local.partner_balance ? 'balance' : 'random'}
+                            onChange={(e) => commit({ partner_balance: e.target.value === 'balance' })}
+                            className={inputClass}
+                          >
+                            <option value="random">Fully random</option>
+                            <option value="balance">Balance by rating</option>
+                          </Select>
+                        </FormField>
+                        <FormField label="Ask players for their rating" hint="e.g. DUPR 3.25. You can also enter or fix it yourself.">
+                          <Select value={local.ask_rating || 'off'} onChange={(e) => commit({ ask_rating: e.target.value })} className={inputClass}>
+                            <option value="off">Don't ask</option>
+                            <option value="optional">Optional</option>
+                            <option value="required">Required</option>
+                          </Select>
+                        </FormField>
+                      </div>
+                    )}
+                  </div>
+                )}
             </div>
           </Section>
 
           <Section n={next()} title="Slots & fee" hint="How many can join and what they pay.">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FormField label="Max slots" hint="How many teams can join. Leave empty for no limit.">
+                <FormField label="Max slots" hint={`How many ${local.random_partner ? 'players' : 'teams'} can join. Leave empty for no limit.`}>
                   <input
                     type="number"
                     min={0}
@@ -245,7 +308,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                     className={inputClass}
                   />
                 </FormField>
-                <FormField label="Registration fee per team" hint="Enter 0 if it's free.">
+                <FormField label={local.random_partner ? 'Registration fee per player' : 'Registration fee per team'} hint="Enter 0 if it's free.">
                   <div className="flex gap-1.5">
                     <Select
                       value={local.fee_currency}

@@ -170,7 +170,7 @@ export default function PlayerDashboardPage() {
 
                 <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink-500">
                   <span className="flex items-center gap-1.5">
-                    <CalendarDays size={13} /> {teamLabel(reg)}
+                    <CalendarDays size={13} /> {result?.partner ? `${reg.player_name} & ${result.partner}` : teamLabel(reg)}
                   </span>
                   <span className="flex items-center gap-1.5 font-semibold text-ink-600">
                     <Trophy size={13} className={result ? 'text-brand-600' : 'text-ink-300'} />

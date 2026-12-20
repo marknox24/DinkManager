@@ -49,6 +49,21 @@ export function forfeitResult(teamAId, winnerTeamId) {
   };
 }
 
+// A bulk insert sends one column list for every row, so a key missing from
+// one row goes in as NULL — not the column default. A walkover (result_type,
+// scores, winner) inserted next to a normal match would put NULL into the
+// NOT NULL result_type and fail the whole batch. This gives every row the
+// same keys, filling the gaps with what the database would have used.
+const ROW_DEFAULTS = { result_type: 'played', status: 'scheduled' };
+export function uniformMatchRows(rows) {
+  const keys = new Set(rows.flatMap((r) => Object.keys(r)));
+  return rows.map((r) => {
+    const out = { ...r };
+    for (const k of keys) if (!(k in out)) out[k] = k in ROW_DEFAULTS ? ROW_DEFAULTS[k] : null;
+    return out;
+  });
+}
+
 // The row fields for a knockout fixture. matches.team_a_id/team_b_id are NOT
 // NULL and the bracket tree expects a row per position after Round 1, so a
 // side with nobody left to send (deadA/deadB: the prior match was double-

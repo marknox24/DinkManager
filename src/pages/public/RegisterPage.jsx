@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, IdCard, Loader2, Receipt, UploadCloud, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, IdCard, Loader2, Receipt, Shuffle, UploadCloud, Users } from 'lucide-react';
 import {
   getEventMediaUrl,
   getPublicEventRoster,
@@ -95,6 +95,7 @@ export default function RegisterPage() {
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [player1Shirt, setPlayer1Shirt] = useState('');
   const [player2Shirt, setPlayer2Shirt] = useState('');
+  const [rating, setRating] = useState('');
   const [paymentProofPath, setPaymentProofPath] = useState(null);
   const [paymentProofPreviewUrl, setPaymentProofPreviewUrl] = useState(null);
   const [uploadingPaymentProof, setUploadingPaymentProof] = useState(false);
@@ -153,7 +154,14 @@ export default function RegisterPage() {
   // the index point past the end.
   const step = Math.min(rawStep, steps.length - 1);
 
-  const isDoubles = /doubles/i.test(selectedCategory?.match_type || '');
+  // A random partner category is a doubles event entered one person at a
+  // time: the organizer draws partners later, so the form asks for one player.
+  const isRandomPartner = Boolean(selectedCategory?.random_partner);
+  const isDoubles = /doubles/i.test(selectedCategory?.match_type || '') && !isRandomPartner;
+  const askRating = isRandomPartner && ['optional', 'required'].includes(selectedCategory?.ask_rating);
+  const ratingRequired = askRating && selectedCategory?.ask_rating === 'required';
+  const ratingValue = rating.trim() === '' ? null : Number(rating);
+  const ratingOk = ratingValue == null ? !ratingRequired : Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10;
   // Registration settings (event Settings > Registration). Each switch asks
   // for the field and requires it; switched off, the field isn't on the form
   // at all. Email and ID photos were always asked, so an event without the
@@ -173,7 +181,7 @@ export default function RegisterPage() {
       const shirtsOk = !shirtRequired || (player1Shirt && (!isDoubles || player2Shirt));
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       const profilesOk = !askProfile || profiles.every((p) => isValidProfileUrl(p) && p.trim());
-      return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed;
+      return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed && (!askRating || ratingOk);
     }
     if (steps[i] === 'More info') return fields.every((f) => !f.required || (customValues[f.id] && String(customValues[f.id]).trim()));
     if (steps[i] === 'Payment') return !!paymentProofPath;
@@ -188,6 +196,7 @@ export default function RegisterPage() {
     if (label === 'Your details') {
       if (!player1Name.trim()) m.player1Name = isDoubles ? 'Enter player 1’s name.' : 'Enter your name.';
       if (isDoubles && !player2Name.trim()) m.player2Name = 'Enter player 2’s name.';
+      if (askRating && !ratingOk) m.rating = ratingValue == null ? 'Enter your rating.' : 'Enter a rating between 0 and 10, like 3.25.';
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       profiles.forEach((p, i) => {
         if (askProfile && (!p.trim() || !isValidProfileUrl(p))) m[`profile${i + 1}`] = true;
@@ -300,6 +309,7 @@ export default function RegisterPage() {
         category_id: categoryId,
         player_name: player1Name.trim(),
         player2_name: isDoubles ? player2Name.trim() : null,
+        ...(askRating && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
         player_email: email.trim() || null,
         phone: phone.trim(),
         club_name: clubName.trim() || null,
@@ -515,7 +525,7 @@ export default function RegisterPage() {
                           )}
                         </div>
                         <div className={`text-xs text-ink-500 ${catWaitlist && !selected ? 'opacity-55' : ''}`}>
-                          {cat.match_type} &middot; {catWaitlist ? 'No payment for the waiting list' : cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
+                          {cat.random_partner ? `${cat.match_type} · random partner` : cat.match_type} &middot; {catWaitlist ? 'No payment for the waiting list' : cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
                         </div>
                       </div>
                       <ChevronDown size={16} className={`shrink-0 text-ink-400 transition-transform ${selected ? 'rotate-180' : ''}`} />
@@ -557,6 +567,12 @@ export default function RegisterPage() {
               {isDoubles && (
                 <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-3.5 py-2.5 text-xs font-semibold text-brand-700">
                   <Users size={14} /> {selectedCategory?.match_type} — enter both players on the team.
+                </div>
+              )}
+              {isRandomPartner && (
+                <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-3.5 py-2.5 text-xs font-semibold text-brand-700">
+                  <Shuffle size={14} className="shrink-0" /> Random partner — register just yourself. Your partner is drawn by the organizer before
+                  play.
                 </div>
               )}
               <FormField label={isDoubles ? 'Player 1 name' : 'Full name'} required error={missing.player1Name}>
@@ -613,6 +629,23 @@ export default function RegisterPage() {
               <FormField label="Phone number" required hint="Required — the fastest way for the organizer to reach you." error={missing.phone}>
                 <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(missing.phone)} className={fieldClass('phone')} />
               </FormField>
+              {askRating && (
+                <FormField
+                  label="Your rating"
+                  required={ratingRequired}
+                  error={missing.rating}
+                  hint="Your DUPR or club rating, like 3.25. Used to balance partners."
+                >
+                  <input
+                    value={rating}
+                    onChange={(e) => setRating(e.target.value.replace(/[^0-9.]/g, ''))}
+                    inputMode="decimal"
+                    placeholder="e.g. 3.25"
+                    aria-invalid={Boolean(missing.rating)}
+                    className={fieldClass('rating')}
+                  />
+                </FormField>
+              )}
               <FormField label="Club name" hint="Optional — helps the organizer balance brackets.">
                 <input value={clubName} onChange={(e) => setClubName(e.target.value)} className={inputClass} />
               </FormField>

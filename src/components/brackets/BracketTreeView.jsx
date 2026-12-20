@@ -88,18 +88,21 @@ function slotHeight(round, round1Count, matchH) {
 
 // "Jasper Susada & Zeth Mansing" → "Jasper" — first name of the first
 // player only, so a box stays compact regardless of how long real names
-// run. Falls back to the whole label for anything unusual (a placeholder
-// like "Winner of R1 Match 2" is left untouched, see the isPlaceholder
-// check at the call site).
-function briefName(label) {
+// run. With bothPlayers (the Double Elimination tree, which scrolls sideways
+// and has room) it's "Jasper & Zeth", so player 2 of a random-partner pair
+// can find their own name too. A placeholder like "Winner of R1 Match 2" is
+// left untouched, see the isPlaceholder check at the call site.
+function briefName(label, bothPlayers = false) {
   if (!label) return label;
-  const firstPlayer = label.split('&')[0].trim();
-  return firstPlayer.split(' ')[0] || firstPlayer;
+  const players = label.split('&').map((p) => p.trim()).filter(Boolean);
+  if (!players.length) return label;
+  const firsts = players.map((p) => p.split(' ')[0] || p);
+  return bothPlayers ? firsts.join(' & ') : firsts[0];
 }
 
 function TeamRow({ team, score, isWinner, isLoser, isLive, fullNames, wrap, density }) {
   const isBye = Boolean(team?.isBye);
-  const name = isBye ? 'BYE' : team ? (team.isPlaceholder ? team.label : fullNames ? team.label : briefName(team.label)) : '—';
+  const name = isBye ? 'BYE' : team ? (team.isPlaceholder ? team.label : fullNames ? team.label : briefName(team.label, density.bothPlayers)) : '—';
   return (
     <div className={`flex min-w-0 items-center justify-between gap-2 ${density.pad} transition-colors duration-150 ${isWinner ? 'bg-brand-50' : ''}`}>
       <span
@@ -127,15 +130,20 @@ function TeamRow({ team, score, isWinner, isLoser, isLive, fullNames, wrap, dens
 // A bye never gets a 2-row "vs BYE" box — just its recipient's name,
 // advancing straight through to whichever Round 2 box already knows it.
 function BareByeBox({ match, fullNames, density }) {
-  const name = fullNames ? match.teamA.label : briefName(match.teamA.label);
+  const name = fullNames || match.teamA?.isPlaceholder ? match.teamA?.label : briefName(match.teamA?.label, density.bothPlayers);
   return (
     <div className={`w-full overflow-hidden rounded-xl border border-dashed border-ink-100 bg-ink-50/40 ${density.pad}`}>
-      <span className={`block min-w-0 ${density.nameSize} ${density.wrap && fullNames ? 'break-words' : 'truncate'} font-semibold text-ink-700`}>{name}</span>
+      <span
+        className={`block min-w-0 ${density.nameSize} ${density.wrap && fullNames ? 'break-words' : 'truncate'} ${match.teamA?.isPlaceholder ? 'italic text-ink-300' : 'font-semibold text-ink-700'}`}
+      >
+        {name}
+      </span>
     </div>
   );
 }
 
 function MatchBox({ match, fullNames, density }) {
+  if (match.isEmpty) return null;
   if (match.isBareBye) return <BareByeBox match={match} fullNames={fullNames} density={density} />;
   const hasResult = match.winnerSide != null;
   const isLive = match.status === 'in_progress';
@@ -183,10 +191,10 @@ function MatchBox({ match, fullNames, density }) {
 // One elbow: the shared right border's top half meets round r's upper match,
 // the bottom half meets its lower match, and a stub reaches across the gap
 // to round r+1's match, centered in this same span.
-function ConnectorElbow({ height, width }) {
+function ConnectorElbow({ height, width, hidden = false }) {
   const stubW = Math.max(6, Math.round(width * 0.6));
   return (
-    <div className="relative flex shrink-0 flex-col" style={{ height, width }}>
+    <div className={`relative flex shrink-0 flex-col ${hidden ? 'invisible' : ''}`} style={{ height, width }}>
       <div className="h-1/2 rounded-tr-lg border-r-2 border-t-2 border-ink-200" />
       <div className="h-1/2 rounded-br-lg border-r-2 border-b-2 border-ink-200" />
       <div className="absolute top-1/2 h-0.5 -translate-y-1/2 bg-ink-200" style={{ right: -stubW, width: stubW }} />
@@ -198,21 +206,40 @@ function ConnectorElbow({ height, width }) {
 // pairing two of the current round's matches into one) — not a single
 // elbow for the whole column — so every pair gets its own connecting line,
 // stacked to fill the same total column height as the rounds either side.
-function Connector({ nextRound, round1Count, density }) {
+function Connector({ nextRound, round1Count, density, prevRound }) {
   const height = slotHeight(nextRound, round1Count, density.matchH);
+  // Double Elimination's losers bracket has rounds where the count doesn't
+  // halve (losers from the winners bracket drop in 1-to-1): a straight line
+  // per match there instead of an elbow per pair.
+  if (prevRound && prevRound.matches.length === nextRound.matches.length) {
+    return (
+      <div className="flex shrink-0 flex-col">
+        {nextRound.matches.map((m, i) => (
+          <div key={m.key} className={`flex items-center ${prevRound.matches[i]?.isEmpty || m.isEmpty ? 'invisible' : ''}`} style={{ height, width: density.connectorW }}>
+            <div className="h-0.5 w-full bg-ink-200" />
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="flex shrink-0 flex-col">
-      {nextRound.matches.map((m) => (
-        <ConnectorElbow key={m.key} height={height} width={density.connectorW} />
+      {nextRound.matches.map((m, i) => (
+        <ConnectorElbow
+          key={m.key}
+          height={height}
+          width={density.connectorW}
+          hidden={Boolean(prevRound && prevRound.matches[2 * i]?.isEmpty && prevRound.matches[2 * i + 1]?.isEmpty)}
+        />
       ))}
     </div>
   );
 }
 
-function RoundColumn({ round, round1Count, density, fullNames }) {
+function RoundColumn({ round, round1Count, density, fullNames, minWidth = 0 }) {
   const height = slotHeight(round, round1Count, density.matchH);
   return (
-    <div className="flex min-w-0 flex-1 flex-col" style={{ maxWidth: fullNames ? 280 : 224 }}>
+    <div className="flex min-w-0 flex-1 flex-col" style={{ maxWidth: fullNames ? 280 : 224, minWidth }}>
       <div className={`${density.headerMb} text-center font-bold uppercase tracking-wide text-ink-500 ${density.headerText}`}>{round.label}</div>
       <div className="flex flex-1 flex-col">
         {round.matches.map((m) => (
@@ -227,8 +254,74 @@ function RoundColumn({ round, round1Count, density, fullNames }) {
 
 // tree: one entry of buildBracketTreesForCategory(...).trees — { key,
 // title, rounds, thirdPlace? }.
+// One side of a Double Elimination bracket: round columns joined by
+// connectors, the same layout as a Single Elimination tree.
+function SideColumns({ rounds, density, fullNames, trailing = null }) {
+  const round1Count = rounds[0]?.matches.length || 1;
+  const columns = [];
+  rounds.forEach((round, i) => {
+    columns.push(<RoundColumn key={round.id} round={round} round1Count={round1Count} density={density} fullNames={fullNames} minWidth={fullNames ? 140 : 132} />);
+    if (i < rounds.length - 1) columns.push(<Connector key={`${round.id}-c`} prevRound={round} nextRound={rounds[i + 1]} round1Count={round1Count} density={density} />);
+  });
+  return (
+    <div className="flex min-w-0 items-start gap-0">
+      {columns}
+      {trailing}
+    </div>
+  );
+}
+
+function SideTitle({ children, density }) {
+  return <div className={`mb-2 px-1 font-display font-bold uppercase tracking-wide text-ink-700 ${density.headerText}`}>{children}</div>;
+}
+
+// Double Elimination (tree.kind 'double', see utils/doubleElimination.js):
+// the winners bracket on top with the finals to its right, the losers
+// bracket underneath — the classic layout. Wider than a Single Elimination
+// tree (the losers side has twice the rounds), so it scrolls sideways
+// rather than squeezing boxes past legibility.
+function DoubleEliminationTree({ tree, fullNames }) {
+  // Always show match codes here: placeholders point at them ("Loser of A5").
+  // Showing the code line costs ~22px a box, so the slot grows to fit it.
+  const base = densityFor(tree);
+  const density = { ...base, showHeader: true, bothPlayers: true, matchH: base.showHeader ? base.matchH : base.matchH + 22 };
+  const finals = (
+    <div className="ml-4 flex shrink-0 flex-col justify-center gap-4 self-center" style={{ width: fullNames ? 200 : 160 }}>
+      {tree.finals.map((f) => (
+        <div key={f.label}>
+          <div className={`${density.headerMb} text-center font-bold uppercase tracking-wide text-ink-500 ${density.headerText}`}>{f.label}</div>
+          <MatchBox match={f.match} fullNames={fullNames} density={density} />
+        </div>
+      ))}
+      {tree.champion && (
+        <div className="rounded-xl bg-amber-50 px-3 py-2 text-center ring-1 ring-amber-200">
+          <div className={`font-bold uppercase tracking-wide text-amber-700 ${density.headerText}`}>Champion</div>
+          <div className={`font-display font-bold text-amber-900 ${density.nameSize}`}>{tree.champion}</div>
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <div className="w-full overflow-x-auto pb-2">
+      <div className="flex min-w-full flex-col gap-6 px-1 pt-1">
+        <div>
+          <SideTitle density={density}>Winners bracket</SideTitle>
+          <SideColumns rounds={tree.rounds} density={density} fullNames={fullNames} trailing={finals} />
+        </div>
+        {tree.losers.length > 0 && (
+          <div className="border-t border-ink-100 pt-4">
+            <SideTitle density={density}>Losers bracket</SideTitle>
+            <SideColumns rounds={tree.losers} density={density} fullNames={fullNames} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function BracketTreeView({ tree, fullNames = false }) {
   if (tree.key === 'PO') return <PlayoffLadderView tree={tree} />;
+  if (tree.kind === 'double') return <DoubleEliminationTree tree={tree} fullNames={fullNames} />;
 
   const density = densityFor(tree);
   const round1Count = tree.rounds[0]?.matches.length || 1;

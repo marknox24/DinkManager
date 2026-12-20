@@ -318,6 +318,10 @@ export default function EventEditorPage() {
         ...('playoff_semifinal_pairs' in cat ? { playoff_semifinal_pairs: cat.playoff_semifinal_pairs || null } : {}),
         ...('tie_breakers' in cat ? { tie_breakers: cat.tie_breakers || null } : {}),
         ...('umpire_settings' in cat ? { umpire_settings: cat.umpire_settings || null } : {}),
+        ...('elim_grand_final_reset' in cat ? { elim_grand_final_reset: cat.elim_grand_final_reset !== false } : {}),
+        ...('random_partner' in cat ? { random_partner: !!cat.random_partner && /doubles/i.test(cat.match_type || '') } : {}),
+        ...('partner_balance' in cat ? { partner_balance: !!cat.partner_balance } : {}),
+        ...('ask_rating' in cat ? { ask_rating: ['optional', 'required'].includes(cat.ask_rating) ? cat.ask_rating : 'off' } : {}),
       });
       setCategories((prev) => prev.map((c) => (c.id === cat.id ? cat : c)));
     } catch (e) {

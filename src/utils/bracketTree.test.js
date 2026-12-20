@@ -33,11 +33,11 @@ const teamRow = (id, over = {}) => ({
   ...over,
 });
 
-test('bracketTreeApplies: Single Elimination and playoff-enabled categories, not Round Robin or Double Elimination', () => {
+test('bracketTreeApplies: Single and Double Elimination and playoff-enabled categories, not Round Robin', () => {
   assert.equal(bracketTreeApplies({ format: 'Single Elimination' }), true);
   assert.equal(bracketTreeApplies({ format: 'Round Robin', playoff_enabled: true }), true);
   assert.equal(bracketTreeApplies({ format: 'Round Robin' }), false);
-  assert.equal(bracketTreeApplies({ format: 'Double Elimination' }), false);
+  assert.equal(bracketTreeApplies({ format: 'Double Elimination' }), true);
 });
 
 test('a 4-team single elimination bracket projects semifinal and final', () => {

@@ -85,7 +85,7 @@ export default function BracketView({ event, categories: initialCategories, mode
     return (
       <div className="flex flex-col items-center gap-2 py-10 text-center">
         <GitBranch size={22} className="text-ink-300" />
-        <p className="text-sm text-ink-400">No knockout bracket to show yet — this appears once a Single Elimination or playoff bracket is drawn.</p>
+        <p className="text-sm text-ink-400">No knockout bracket to show yet — this appears once an elimination or playoff bracket is drawn.</p>
       </div>
     );
   }
@@ -132,7 +132,7 @@ export default function BracketView({ event, categories: initialCategories, mode
         selected.entrants.length === 0 && (
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <GitBranch size={22} className="text-ink-300" />
-            <p className="text-sm text-ink-400">No knockout bracket to show yet — this appears once a Single Elimination or playoff bracket is drawn.</p>
+            <p className="text-sm text-ink-400">No knockout bracket to show yet — this appears once an elimination or playoff bracket is drawn.</p>
           </div>
         )
       )}
