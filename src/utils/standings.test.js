@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rankTeams, rankWithWithdrawn, isTiedAtCut, USA_TIE_BREAKERS, cleanTieBreakers, presetFor } from './standings.js';
+import { rankTeams, rankWithWithdrawn, isTiedAtCut, USA_TIE_BREAKERS, WIN_OVER_OTHER_TIE_BREAKERS, cleanTieBreakers, presetFor } from './standings.js';
 
 const team = (name, wins, losses, points_for, points_against) => ({ name, wins, losses, points_for, points_against });
 
@@ -119,4 +119,66 @@ test('tie-breaker settings are cleaned and named', () => {
   assert.equal(presetFor(null), 'default');
   assert.equal(presetFor(USA_TIE_BREAKERS), 'usa');
   assert.equal(presetFor(['points_for']), 'custom');
+});
+
+// ---- Win over the other (head-to-head with the come-back rule) ----
+const WOO = { order: WIN_OVER_OTHER_TIE_BREAKERS };
+const ids = (ranked) => ranked.map((t) => t.id);
+
+test('win over the other — example 1: B beat A and C, A beat C → B, A, C (point diff ignored)', () => {
+  const teams = [T('A', 3, 2, 50, 45), T('B', 3, 2, 50, 49), T('C', 3, 2, 60, 40)];
+  const matches = [M('A', 'B', 7, 11), M('A', 'C', 11, 9), M('B', 'C', 11, 8)];
+  const ranked = rankTeams(teams, { matches, ...WOO });
+  assert.deepEqual(ids(ranked), ['B', 'A', 'C']);
+  assert.equal(ranked.some((t) => t.tiedWithNext), false);
+});
+
+test('win over the other — example 2: a circle goes to point differential', () => {
+  // B beat A, A beat C, C beat B: one win each among them.
+  const teams = [T('A', 3, 2, 50, 45), T('B', 3, 2, 50, 40), T('C', 3, 2, 50, 48)];
+  const matches = [M('A', 'B', 7, 11), M('A', 'C', 11, 9), M('B', 'C', 8, 11)];
+  assert.deepEqual(ids(rankTeams(teams, { matches, ...WOO })), ['B', 'A', 'C']); // +10, +5, +2
+});
+
+test('win over the other — two tied: their match decides, even with a worse point differential', () => {
+  const teams = [T('A', 2, 1, 40, 20), T('B', 2, 1, 33, 30)];
+  assert.deepEqual(ids(rankTeams(teams, { matches: [M('B', 'A', 11, 9)], ...WOO })), ['B', 'A']);
+});
+
+test('win over the other — a circle split by point diff leaves a pair: their own match decides', () => {
+  // A beat B, B beat C, C beat A. Point diff: A +10, B and C both +3 → B beat C.
+  const teams = [T('A', 3, 2, 50, 40), T('C', 3, 2, 50, 47), T('B', 3, 2, 50, 47)];
+  const matches = [M('A', 'B', 11, 9), M('B', 'C', 11, 6), M('C', 'A', 11, 5)];
+  assert.deepEqual(ids(rankTeams(teams, { matches, ...WOO })), ['A', 'B', 'C']);
+  // Without the come-back rule (plain head-to-head, then point diff, then points) B and C stay tied.
+  const plain = rankTeams(teams, { matches, order: ['head_to_head', 'point_diff', 'points_for'] });
+  assert.equal(plain[1].tiedWithNext, true);
+});
+
+test('win over the other — 4 tied: one beat all three, the other three are a circle → point diff for them', () => {
+  const teams = [T('Y', 3, 3, 50, 50), T('Z', 3, 3, 50, 44), T('W', 3, 3, 50, 47), T('X', 3, 3, 50, 52)];
+  const matches = [M('X', 'Y', 11, 2), M('X', 'Z', 11, 2), M('X', 'W', 11, 2), M('Y', 'Z', 11, 9), M('Z', 'W', 11, 9), M('W', 'Y', 11, 9)];
+  assert.deepEqual(ids(rankTeams(teams, { matches, ...WOO })), ['X', 'Z', 'W', 'Y']); // X; then +6, +3, 0
+});
+
+test('win over the other — 4 tied splitting 2 + 2: each pair is decided by its own match', () => {
+  // Among the four: A 2 wins (B, C), B 2 (C, D), C 1 (D), D 1 (A).
+  const teams = [T('A', 3, 3, 40, 45), T('B', 3, 3, 60, 40), T('C', 3, 3, 40, 50), T('D', 3, 3, 50, 40)];
+  const matches = [M('A', 'B', 11, 9), M('A', 'C', 11, 9), M('D', 'A', 11, 9), M('B', 'C', 11, 9), M('B', 'D', 11, 9), M('C', 'D', 11, 9)];
+  assert.deepEqual(ids(rankTeams(teams, { matches, ...WOO })), ['A', 'B', 'C', 'D']);
+});
+
+test('win over the other — a pair with no winner between them falls to points scored, then tied', () => {
+  const noWinner = { team_a_id: 'A', team_b_id: 'B', score_a: null, score_b: null, winner_team_id: null, status: 'completed' };
+  assert.deepEqual(ids(rankTeams([T('A', 2, 1, 30, 25), T('B', 2, 1, 33, 28)], { matches: [noWinner], ...WOO })), ['B', 'A']);
+  const level = rankTeams([T('A', 2, 1, 30, 25), T('B', 2, 1, 30, 25)], { matches: [noWinner], ...WOO });
+  assert.equal(level[0].tiedWithNext, true);
+});
+
+test('win over the other — preset is recognised and the step can be used in any custom order', () => {
+  assert.equal(presetFor(WIN_OVER_OTHER_TIE_BREAKERS), 'win_over_other');
+  assert.deepEqual(cleanTieBreakers(['point_diff', 'win_over_other']), ['point_diff', 'win_over_other']);
+  // Placed after point diff it only acts on teams level on point diff (no come-back above it).
+  const teams = [T('A', 2, 1, 40, 30), T('B', 2, 1, 33, 30)];
+  assert.deepEqual(ids(rankTeams(teams, { matches: [M('B', 'A', 11, 9)], order: ['point_diff', 'win_over_other'] })), ['A', 'B']);
 });

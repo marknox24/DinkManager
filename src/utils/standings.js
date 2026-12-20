@@ -12,8 +12,17 @@
 // teams level, "head-to-head" is each team's wins in the matches the three
 // played against each other. Whatever is still level after the last
 // tie-breaker stays tied (tiedWithNext) and has to be settled by hand.
+//
+// "Win over the other" (win_over_other) is head-to-head with a come-back
+// rule: whenever any step separates some of the tied teams, the ones still
+// level go back to that step among just themselves — so a 3-way circle
+// split by point differential leaves the last two to their own match.
 
 export const TIE_BREAKERS = {
+  win_over_other: {
+    label: 'Win over the other',
+    hint: 'Among the tied teams, whoever beat the others ranks higher. A circle (A beat B, B beat C, C beat A) goes to the next step; teams still level after a later step come back to this one.',
+  },
   losses: { label: 'Fewest matches lost', hint: 'Only differs while some teams have played fewer matches.' },
   head_to_head: { label: 'Head-to-head record', hint: 'Matches won against the other tied teams.' },
   point_diff: { label: 'Point differential (all games)', hint: 'Points scored minus points allowed, every round-robin game.' },
@@ -30,8 +39,13 @@ export const DEFAULT_TIE_BREAKERS = ['losses', 'point_diff', 'points_for'];
 // USA Pickleball Tournament Rulebook 15.B.4.b–f.
 export const USA_TIE_BREAKERS = ['head_to_head', 'point_diff', 'h2h_point_diff', 'next_best_point_diff', 'points_for'];
 
+// Most wins, then who beat whom among the tied teams, then point
+// differential (all games), then points scored.
+export const WIN_OVER_OTHER_TIE_BREAKERS = ['win_over_other', 'point_diff', 'points_for'];
+
 export const TIE_BREAKER_PRESETS = [
   { key: 'default', label: 'Standard', order: DEFAULT_TIE_BREAKERS },
+  { key: 'win_over_other', label: 'Win over the other', order: WIN_OVER_OTHER_TIE_BREAKERS },
   { key: 'usa', label: 'USA Pickleball (15.B.4)', order: USA_TIE_BREAKERS },
 ];
 
@@ -85,10 +99,11 @@ function valueOf(key, team, group, ctx) {
     case 'points_against':
       return -(team.points_against ?? 0);
     case 'head_to_head':
+    case 'win_over_other':
     case 'h2h_point_diff': {
       const others = new Set(group.filter((t) => t.id !== team.id).map((t) => t.id));
       const r = against(ctx.res, team.id, others);
-      return key === 'head_to_head' ? r.won : r.diff;
+      return key === 'h2h_point_diff' ? r.diff : r.won;
     }
     case 'next_best_point_diff': {
       const ref = nextBestTeams(group, ctx.teams);
@@ -124,7 +139,15 @@ function resolve(group, order, step, ctx) {
     if (last && last.v === s.v) last.teams.push(s.t);
     else clusters.push({ v: s.v, teams: [s.t] });
   }
-  return clusters.flatMap((c) => resolve(c.teams, order, step + 1, ctx));
+  // Come-back rule (win_over_other only, and only once that step has been
+  // passed): a cluster this step split off from a bigger group goes back to
+  // win_over_other among just its own teams. Each restart has fewer teams,
+  // so it always ends. Orders without win_over_other rank exactly as before.
+  const comeBack = order.indexOf('win_over_other');
+  const split = clusters.length > 1;
+  return clusters.flatMap((c) =>
+    resolve(c.teams, order, split && comeBack !== -1 && comeBack <= step && c.teams.length >= 2 ? comeBack : step + 1, ctx)
+  );
 }
 
 // teams: rows with id, wins, losses, points_for, points_against.
