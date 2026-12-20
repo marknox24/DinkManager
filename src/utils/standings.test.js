@@ -182,3 +182,34 @@ test('win over the other — preset is recognised and the step can be used in an
   const teams = [T('A', 2, 1, 40, 30), T('B', 2, 1, 33, 30)];
   assert.deepEqual(ids(rankTeams(teams, { matches: [M('B', 'A', 11, 9)], order: ['point_diff', 'win_over_other'] })), ['A', 'B']);
 });
+
+// ---- Adjust standings ----
+import { applyManualOrder, manualOrderStale, calculatedOrderIds, hasManualOrder } from './standings.js';
+
+test('adjust standings: the saved order wins and is never reported as tied', () => {
+  const calc = rankTeams([T('A', 3, 0, 33, 10), T('B', 2, 1, 30, 25), T('C', 2, 1, 30, 25), T('D', 0, 3, 5, 33)]);
+  assert.equal(calc[1].tiedWithNext, true);
+  const out = applyManualOrder(calc, { manual_order: ['A', 'C', 'B', 'D'] });
+  assert.deepEqual(ids(out), ['A', 'C', 'B', 'D']);
+  assert.deepEqual(out.map((t) => t.rank), [1, 2, 3, 4]);
+  assert.equal(out.some((t) => t.tiedWithNext), false);
+  assert.equal(out[1].calculatedRank, 3);
+  assert.equal(isTiedAtCut(out, 2), false); // qualification no longer blocked
+});
+
+test('adjust standings: a team added later keeps its calculated place after the listed ones; withdrawn stay last', () => {
+  const calc = rankWithWithdrawn([T('A', 3, 0, 33, 10), { ...T('W', 3, 0, 40, 1), withdrawn_at: 'x' }, T('B', 2, 1, 30, 25), T('New', 1, 0, 11, 2)]);
+  const out = applyManualOrder(calc, { manual_order: ['B', 'A'] });
+  assert.deepEqual(ids(out), ['B', 'A', 'New', 'W']);
+  assert.deepEqual(out.map((t) => t.rank), [1, 2, 3, null]);
+});
+
+test('adjust standings: no saved order leaves the ranking untouched; stale check follows the results', () => {
+  const calc = rankTeams([T('A', 2, 0, 22, 10), T('B', 1, 1, 15, 15), T('C', 0, 2, 10, 22)]);
+  assert.equal(applyManualOrder(calc, { manual_order: null }), calc);
+  assert.equal(hasManualOrder({ manual_order: [] }), false);
+  const bracket = { manual_order: ['B', 'A', 'C'], manual_order_base: calculatedOrderIds(calc) };
+  assert.equal(manualOrderStale(calc, bracket), false);
+  const changed = rankTeams([T('A', 1, 1, 15, 15), T('B', 2, 0, 22, 10), T('C', 0, 2, 10, 22)]);
+  assert.equal(manualOrderStale(changed, bracket), true);
+});

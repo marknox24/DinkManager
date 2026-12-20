@@ -34,7 +34,7 @@ import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { formatDuration } from '../../../utils/format';
 import { usableCourts } from '../../../utils/courts';
 import { matchResultLabel, teamLabel } from '../../../utils/match';
-import { rankWithWithdrawn } from '../../../utils/standings';
+import { applyManualOrder, hasManualOrder, rankWithWithdrawn } from '../../../utils/standings';
 import { matchLevelLabel } from '../../../data/playoffApi';
 import { categoryLadder } from '../../../utils/playoffLadder';
 import { bracketTreeApplies, buildBracketTreesForCategory, treeHasRealMatch } from '../../../utils/bracketTree';
@@ -374,9 +374,13 @@ export default function PreviewDisplayPage() {
       .filter((b) => b.kind !== 'playoff')
       .map((b) => ({
         bracket: b,
-        ranked: rankWithWithdrawn(
-          teams.filter((t) => t.bracket_id === b.id),
-          { matches: matches.filter((m) => m.bracket_id === b.id), order: category?.tie_breakers }
+        // Follows the organizer's "Adjust standings" order when one is saved.
+        ranked: applyManualOrder(
+          rankWithWithdrawn(
+            teams.filter((t) => t.bracket_id === b.id),
+            { matches: matches.filter((m) => m.bracket_id === b.id), order: category?.tie_breakers }
+          ),
+          b
         ),
       }))
       .sort((a, b) => a.bracket.letter.localeCompare(b.bracket.letter));
@@ -694,6 +698,12 @@ export default function PreviewDisplayPage() {
                     <span className="font-display text-base font-extrabold text-ink-900">Bracket {bracket.letter}</span>
                     <span className="text-[11px] font-semibold text-ink-400">{ranked.length} teams</span>
                   </div>
+                  {hasManualOrder(bracket) && (
+                    <div className="shrink-0 border-b border-brand-100 bg-brand-50/60 px-4 py-1.5 text-[11px] leading-snug text-brand-800 sm:px-5">
+                      <span className="font-bold">Order set by the organizer</span>
+                      {bracket.manual_order_note && <span className="text-ink-600"> · {bracket.manual_order_note}</span>}
+                    </div>
+                  )}
                   <div className="lg:overflow-y-auto">
                     <table className="w-full table-fixed text-sm sm:table-auto">
                       <thead>

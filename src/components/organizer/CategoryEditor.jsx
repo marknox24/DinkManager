@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, ImagePlus, Pencil, Trash2, Trophy } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ImagePlus, ListOrdered, Pencil, Trash2, Trophy } from 'lucide-react';
 import { CURRENCIES, MATCH_FORMATS, MATCH_TYPES } from '../../data/constants';
 import { getEventMediaUrl, uploadEventMedia } from '../../data/eventsApi';
 import { PLAYOFF_STAGES, deriveLadderFromPlan } from '../../data/playoffApi';
@@ -287,6 +287,22 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
             title="How it's played"
             hint={isRR ? 'Pool play (round robin), then — if you set one up — a knockout stage for the top teams.' : 'Timing used to estimate the schedule.'}
           >
+            {/* Pool play first, then the knockout: same order as the event day. */}
+            {isRR && (
+              <div className="mb-4 rounded-2xl border-2 border-brand-200 bg-brand-50/40 p-4">
+                <div className="mb-3 flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-brand-700">
+                    <ListOrdered size={18} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h5 className="text-sm font-bold text-ink-900">Round Robin Settings</h5>
+                    <p className="text-xs leading-snug text-ink-600">How teams are ranked in each pool. This decides the standings and who goes through to the knockout.</p>
+                  </div>
+                </div>
+                <div className="mb-1.5 text-xs font-bold text-ink-700">If teams finish level on wins</div>
+                <TieBreakerFields value={local.tie_breakers} onChange={(tie_breakers) => commit({ tie_breakers })} />
+              </div>
+            )}
             {isRR && (
               <div
                 className={`mb-4 rounded-2xl border-2 p-4 ${
@@ -321,12 +337,6 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                     {local.playoff_enabled ? 'Edit knockout stage' : 'Set up knockout stage'}
                   </button>
                 </div>
-              </div>
-            )}
-            {isRR && (
-              <div className="mb-4">
-                <div className="mb-1.5 text-xs font-bold text-ink-700">If teams finish level on wins</div>
-                <TieBreakerFields value={local.tie_breakers} onChange={(tie_breakers) => commit({ tie_breakers })} />
               </div>
             )}
             <div className="mb-4">

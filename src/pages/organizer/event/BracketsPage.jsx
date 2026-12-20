@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeftRight, ArrowRightLeft, CheckCircle2, ChevronDown, Crown, Download, GitBranch, History, ListChecks, Radio, RefreshCw, Scale, Settings2, Shuffle, Timer, Undo2, UserMinus, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, ArrowRightLeft, CheckCircle2, ChevronDown, Crown, Download, GitBranch, History, ListChecks, ListOrdered, Radio, RefreshCw, Scale, Settings2, Shuffle, Timer, Undo2, UserMinus, UserPlus, X } from 'lucide-react';
 import { listCategories, listRegistrations } from '../../../data/eventsApi';
 import {
   deleteBracketsForCategory,
@@ -64,7 +64,8 @@ import { FORFEIT_POINTS } from '../../../utils/forfeit';
 import { liveElapsedSeconds, matchResultLabel, teamLabel } from '../../../utils/match';
 import { computeMissingPairs, effectiveGames, expectedRoundRobin, matchCounts, missingTemplatePairs, planCustomAdjust, planTemplateRounds, progressLabel } from '../../../utils/scheduling';
 import { getCustomFormat } from '../../../data/customFormats';
-import { rankWithWithdrawn } from '../../../utils/standings';
+import { applyManualOrder, hasManualOrder, manualOrderStale, rankWithWithdrawn } from '../../../utils/standings';
+import AdjustStandingsModal from '../../../components/organizer/AdjustStandingsModal';
 import { bracketTreeApplies } from '../../../utils/bracketTree';
 import BracketView from '../../../components/brackets/BracketView';
 
@@ -86,8 +87,13 @@ import BracketView from '../../../components/brackets/BracketView';
 // match the player/pair is in, Completed the completed ones, Remaining the
 // rest. Before a matchlist exists, only the round-robin expectation is
 // known, shown as "expected" with no completed/remaining.
-function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, tieBreakers, teamCounts, isDouble, games, template, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
-  const rankedTeams = useMemo(() => rankWithWithdrawn(teams || [], { matches, order: tieBreakers }), [teams, matches, tieBreakers]);
+function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, tieBreakers, onAdjust, teamCounts, isDouble, games, template, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
+  // calculated = the tie-breakers alone; rankedTeams also follows the
+  // organizer's "Adjust standings" order when one is saved.
+  const calculated = useMemo(() => rankWithWithdrawn(teams || [], { matches, order: tieBreakers }), [teams, matches, tieBreakers]);
+  const rankedTeams = useMemo(() => applyManualOrder(calculated, bracket), [calculated, bracket]);
+  const adjusted = hasManualOrder(bracket);
+  const adjustedStale = adjusted && manualOrderStale(calculated, bracket);
   // Teams still level after every tie-breaker (once they've played) — the
   // organizer settles these by hand before playoffs.
   const unresolved = useMemo(() => {
@@ -183,6 +189,38 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
             <div className="py-8 text-center text-sm text-ink-400">Loading…</div>
           ) : (
             <>
+              {(adjusted || onAdjust) && (
+                <div
+                  className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-5 py-2.5 ${
+                    adjustedStale ? 'border-amber-200 bg-amber-50' : adjusted ? 'border-brand-100 bg-brand-50/50' : 'border-ink-100'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 text-xs leading-snug">
+                    {adjusted ? (
+                      <>
+                        <span className="font-bold text-brand-800">Adjusted by organizer</span>
+                        {bracket.manual_order_note && <span className="text-ink-600"> · {bracket.manual_order_note}</span>}
+                        {adjustedStale && (
+                          <span className="mt-0.5 flex items-center gap-1 font-semibold text-amber-800">
+                            <AlertTriangle size={12} className="shrink-0" /> Results changed since you adjusted this order. Review it.
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-ink-500">Need to settle a tie or change who qualifies? Set the final order yourself.</span>
+                    )}
+                  </div>
+                  {onAdjust && (
+                    <button
+                      type="button"
+                      onClick={() => onAdjust(bracket, calculated)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 py-1.5 text-xs font-bold text-ink-700 transition hover:border-ink-300 active:scale-[0.97]"
+                    >
+                      <ListOrdered size={13} /> {adjusted ? (adjustedStale ? 'Review order' : 'Edit order') : 'Adjust standings'}
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>
@@ -224,6 +262,11 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
                         </td>
                         <td className="px-3 py-2.5 font-semibold text-ink-800">
                           {teamLabel(t)}
+                          {t.manual && t.calculatedRank !== t.rank && (
+                            <span className="ml-1.5 rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700" title="Placed by the organizer (Adjust standings)">
+                              calculated #{t.calculatedRank}
+                            </span>
+                          )}
                           {unresolved.has(t.id) && (
                             <span
                               className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800"
@@ -414,6 +457,8 @@ export default function BracketsPage() {
   const [transferReg, setTransferReg] = useState(null);
   const [activeCatIdx, setActiveCatIdx] = useState(0);
   const [brackets, setBrackets] = useState([]);
+  // "Adjust standings" popup: { bracket, calculated } or null.
+  const [adjusting, setAdjusting] = useState(null);
   const [bracketData, setBracketData] = useState({});
   const [expandedIds, setExpandedIds] = useState(new Set());
   const [liveMatches, setLiveMatches] = useState([]);
@@ -1522,6 +1567,7 @@ export default function BracketsPage() {
                     teams={bracketData[b.id]?.teams}
                     matches={bracketData[b.id]?.matches || []}
                     tieBreakers={activeCategory?.tie_breakers}
+                    onAdjust={canMove && /round robin/i.test(activeCategory?.format || '') && bracketData[b.id]?.teams ? (bracket, calculated) => setAdjusting({ bracket, calculated }) : null}
                     teamCounts={teamCounts}
                     isDouble={isDoubleRR}
                     games={bracketGames(b)}
@@ -1583,6 +1629,19 @@ export default function BracketsPage() {
           allowSameClub={!!event.randomizer_allow_same_club}
           onConfirm={handleGenerate}
           onClose={() => setRandomizerOpen(false)}
+        />
+      )}
+
+      {adjusting && activeCategory && (
+        <AdjustStandingsModal
+          bracket={adjusting.bracket}
+          category={activeCategory}
+          calculated={adjusting.calculated}
+          onClose={() => setAdjusting(null)}
+          onSaved={(updated) => {
+            setBrackets((prev) => prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+            setAdjusting(null);
+          }}
         />
       )}
 

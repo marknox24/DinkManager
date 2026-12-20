@@ -26,22 +26,40 @@ export default function TieBreakerFields({ value, onChange }) {
     save(next);
   };
 
-  // Folded by default: most organizers keep Standard, so show what's set in
-  // one line and only open the full editor when they want to change it.
+  // Folded by default: most organizers keep Standard, so show the whole rule
+  // as numbered steps (nothing cut off) and only open the full editor when
+  // they want to change it.
   if (!open) {
+    const steps = ['Most matches won', ...order.map((k) => TIE_BREAKERS[k].label)];
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-ink-100 bg-white px-3.5 py-2.5">
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-bold text-ink-800">{presetLabel}</span>
-          <span className="block truncate text-[11px] text-ink-500">Most wins, then {order.map((k) => TIE_BREAKERS[k].label.toLowerCase()).join(', then ')}</span>
-        </span>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={`shrink-0 rounded-full border border-ink-200 px-3 py-1.5 text-xs font-bold text-ink-700 hover:border-ink-300 ${press}`}
-        >
-          Change
-        </button>
+      <div className="rounded-xl border border-ink-100 bg-white p-3.5">
+        <div className="flex items-center gap-3">
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] font-semibold text-ink-500">Ranking rule</span>
+            <span className="block text-sm font-bold text-ink-900">{presetLabel}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className={`shrink-0 rounded-full border border-ink-200 bg-white px-3.5 py-1.5 text-xs font-bold text-ink-700 hover:border-ink-300 ${press}`}
+          >
+            Change
+          </button>
+        </div>
+        <ol className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Ranking order">
+          {steps.map((label, i) => (
+            <li key={label} className="flex items-center gap-1.5 rounded-full bg-ink-50 py-1 pl-1 pr-2.5 text-[11px] font-semibold text-ink-700">
+              <span
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold ${
+                  i === 0 ? 'bg-ink-200 text-ink-600' : 'bg-brand-100 text-brand-700'
+                }`}
+              >
+                {i + 1}
+              </span>
+              {label}
+            </li>
+          ))}
+        </ol>
       </div>
     );
   }
@@ -76,17 +94,16 @@ export default function TieBreakerFields({ value, onChange }) {
 
       <ol className="flex flex-col gap-1.5">
         <li className="flex items-center gap-2.5 rounded-xl bg-ink-50 px-3 py-2">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-200 text-ink-500">
-            <Lock size={11} />
-          </span>
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-200 text-[11px] font-extrabold text-ink-600">1</span>
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] font-bold text-ink-800">Most matches won</span>
             <span className="block text-[11px] text-ink-500">Always first.</span>
           </span>
+          <Lock size={13} className="mr-1.5 shrink-0 text-ink-400" aria-label="Fixed" />
         </li>
         {order.map((k, i) => (
           <li key={k} className="flex items-center gap-2.5 rounded-xl border border-ink-100 bg-white px-3 py-2">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-extrabold text-brand-700">{i + 1}</span>
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-extrabold text-brand-700">{i + 2}</span>
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] font-bold text-ink-800">{TIE_BREAKERS[k].label}</span>
               <span className="block text-[11px] leading-snug text-ink-500">{TIE_BREAKERS[k].hint}</span>

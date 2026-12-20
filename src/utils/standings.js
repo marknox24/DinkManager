@@ -194,3 +194,45 @@ export function isTiedAtCut(rankedTeams, rank) {
   if (!a || !b) return false;
   return Boolean(a.tiedWithNext);
 }
+
+// ---------------------------------------------------------------------------
+// ADJUST STANDINGS (brackets.manual_order)
+// ---------------------------------------------------------------------------
+// An organizer's manual final order for a pool, for what the tie-breakers
+// don't settle (a coin toss, a decision made on the day). `ranked` is
+// rankTeams / rankWithWithdrawn output; `bracket` the pool's row. Listed
+// teams take the places in the saved order; a team added after it was saved
+// keeps its calculated order after them; withdrawn teams stay last with no
+// rank. Each team keeps calculatedRank, and a listed team is never "tied"
+// (the organizer settled it). With no saved order, `ranked` comes back as is.
+const activeOf = (ranked) => ranked.filter((t) => !t.withdrawn_at);
+
+export function hasManualOrder(bracket) {
+  return Array.isArray(bracket?.manual_order) && bracket.manual_order.length > 0;
+}
+
+export function applyManualOrder(ranked, bracket) {
+  if (!hasManualOrder(bracket)) return ranked;
+  const pos = new Map(bracket.manual_order.map((id, i) => [id, i]));
+  const active = activeOf(ranked);
+  const nextId = new Map(active.map((t, i) => [t.id, active[i + 1]?.id]));
+  const listed = active.filter((t) => pos.has(t.id)).sort((a, b) => pos.get(a.id) - pos.get(b.id));
+  const rest = active.filter((t) => !pos.has(t.id));
+  const placed = [
+    ...listed.map((t) => ({ ...t, calculatedRank: t.rank, manual: true, tiedWithNext: false })),
+    ...rest.map((t, j) => ({ ...t, calculatedRank: t.rank, manual: false, tiedWithNext: Boolean(t.tiedWithNext && rest[j + 1] && nextId.get(t.id) === rest[j + 1].id) })),
+  ].map((t, i) => ({ ...t, rank: i + 1 }));
+  return [...placed, ...ranked.filter((t) => t.withdrawn_at)];
+}
+
+// The calculated order as team ids (what manual_order_base stores).
+export function calculatedOrderIds(ranked) {
+  return activeOf(ranked).map((t) => t.id);
+}
+
+// True when the results changed after the organizer saved their order: the
+// calculated order (or the set of teams) is no longer the one they saw.
+export function manualOrderStale(calculated, bracket) {
+  if (!hasManualOrder(bracket) || !Array.isArray(bracket.manual_order_base)) return false;
+  return calculatedOrderIds(calculated).join() !== bracket.manual_order_base.join();
+}

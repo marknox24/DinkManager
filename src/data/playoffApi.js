@@ -2,7 +2,7 @@ import { supabase } from '../lib/supabaseClient';
 import { isDoubleForfeit, matchIsDecided, resolveFixture } from '../utils/forfeit';
 import { compareMatchCode } from '../utils/match';
 import { arePoolsReady } from '../utils/scheduling';
-import { rankTeams, isTiedAtCut } from '../utils/standings';
+import { rankTeams, isTiedAtCut, applyManualOrder } from '../utils/standings';
 // The pure ladder-derivation logic lives in utils/playoffLadder.js (no
 // Supabase import) so utils/bracketTree.js and anything else that only
 // needs the pure math can import it without pulling this file's `supabase`
@@ -151,13 +151,15 @@ export async function getPlayoffStatus(categoryId) {
 
 // Ranks a pool with its category's round-robin tie-breakers
 // (categories.tie_breakers) and the pool's completed matches, which the
-// head-to-head tie-breakers need — the same ranking the standings show.
+// head-to-head tie-breakers need — the same ranking the standings show,
+// including an organizer's "Adjust standings" order (brackets.manual_order).
 async function loadPoolRanker(poolBracketIds) {
   const ids = [...poolBracketIds];
   if (ids.length === 0) return (teams) => rankTeams(teams);
   const [{ data: matches, error: mErr }, { data: brackets, error: bErr }] = await Promise.all([
     supabase.from('matches').select('bracket_id, team_a_id, team_b_id, score_a, score_b, winner_team_id, status').in('bracket_id', ids).eq('status', 'completed'),
-    supabase.from('brackets').select('category_id').in('id', ids).limit(1),
+    // select('*'): manual_order only exists once add_manual_standings.sql ran.
+    supabase.from('brackets').select('*').in('id', ids),
   ]);
   if (mErr) throw mErr;
   if (bErr) throw bErr;
@@ -167,7 +169,9 @@ async function loadPoolRanker(poolBracketIds) {
     if (cErr) throw cErr;
     order = cat?.tie_breakers ?? null;
   }
-  return (teams, bracketId = null) => rankTeams(teams, { matches: (matches || []).filter((m) => bracketId == null || m.bracket_id === bracketId), order });
+  const bracketById = new Map((brackets || []).map((b) => [b.id, b]));
+  return (teams, bracketId = null) =>
+    applyManualOrder(rankTeams(teams, { matches: (matches || []).filter((m) => bracketId == null || m.bracket_id === bracketId), order }), bracketById.get(bracketId));
 }
 
 async function arePoolsComplete(poolBracketIds) {
@@ -208,7 +212,7 @@ async function loadPointsQualifiers(plan, poolBrackets, level) {
     const ranked = rank(poolTeams, b.id);
     for (let place = 1; place <= plan.playoff_advance_per_pool; place++) {
       if (isTiedAtCut(ranked, place)) {
-        throw new Error(`Pool ${b.letter} has a tie for ${ordinal(place)} place — settle it before generating ${level.label}.`);
+        throw new Error(`Pool ${b.letter} has a tie for ${ordinal(place)} place — settle it with Adjust standings on the Brackets page before generating ${level.label}.`);
       }
     }
     qualifiers.push(...ranked.slice(0, plan.playoff_advance_per_pool).map((t) => ({ ...t, pool_letter: b.letter })));
@@ -348,7 +352,7 @@ async function loadPplGroups(plan, poolBrackets, stageLabel) {
     }
     const ranked = rankPool(groupTeams, b.id);
     for (let rank = 1; rank <= needed; rank++) {
-      if (isTiedAtCut(ranked, rank)) throw new Error(`Group ${b.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${stageLabel}.`);
+      if (isTiedAtCut(ranked, rank)) throw new Error(`Group ${b.letter} has a tie for ${ordinal(rank)} place — settle it with Adjust standings on the Brackets page before generating ${stageLabel}.`);
     }
     rankedByLetter.set(b.letter, ranked);
   }
@@ -506,7 +510,7 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
       const ranked = (await loadPoolRanker([pool.id]))(allTeams, pool.id);
       for (let rank = 1; rank <= plan.playoff_advance_per_pool; rank++) {
         if (isTiedAtCut(ranked, rank)) {
-          throw new Error(`Pool ${pool.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${level.label}.`);
+          throw new Error(`Pool ${pool.letter} has a tie for ${ordinal(rank)} place — settle it with Adjust standings on the Brackets page before generating ${level.label}.`);
         }
       }
       rankedByLetter = new Map([[pool.letter, ranked]]);
@@ -539,7 +543,7 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
         const ranked = rankPool(poolTeams, b.id);
         for (let rank = 1; rank <= plan.playoff_advance_per_pool; rank++) {
           if (isTiedAtCut(ranked, rank)) {
-            throw new Error(`Bracket ${b.letter} has a tie for ${ordinal(rank)} place — settle it before generating ${level.label}.`);
+            throw new Error(`Bracket ${b.letter} has a tie for ${ordinal(rank)} place — settle it with Adjust standings on the Brackets page before generating ${level.label}.`);
           }
         }
         rankedByLetter.set(b.letter, ranked);
