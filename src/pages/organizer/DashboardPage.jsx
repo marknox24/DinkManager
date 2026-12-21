@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarDays, Clock, Files, HandHelping, Image as ImageIcon, MapPin, Plus, RefreshCw, Settings2, Sparkles, Users } from 'lucide-react';
+import { CalendarDays, Clock, Files, HandHelping, Image as ImageIcon, MapPin, Plus, RefreshCw, Settings2, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import useAutoUpdate from '../../hooks/useAutoUpdate';
@@ -289,10 +289,10 @@ export default function DashboardPage() {
         {hasAnyEvent ? (
           <button
             onClick={() => setPricing({ plan: null })}
-            title="Each additional event needs its own plan — your one Free Trial already created an event"
+            title="Each new tournament has its own plan. You'll pick one on the next screen."
             className="press-scale flex items-center gap-1.5 rounded-full bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
-            <Sparkles size={16} /> Get a plan for a new event
+            <Plus size={16} /> Create a tournament
           </button>
         ) : (
           <button
@@ -300,7 +300,7 @@ export default function DashboardPage() {
             disabled={creating}
             className="press-scale flex items-center gap-1.5 rounded-full bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
           >
-            <Plus size={16} /> {creating ? 'Creating…' : 'Create event'}
+            <Plus size={16} /> {creating ? 'Creating…' : 'Create a tournament'}
           </button>
         )}
       </div>
@@ -345,7 +345,7 @@ export default function DashboardPage() {
           <p className="text-sm text-ink-500">No tournaments yet.</p>
           {hasAnyEvent ? (
             <button onClick={() => setPricing({ plan: null })} className="mt-3 text-sm font-semibold text-brand-600">
-              Get a plan to create an event →
+              Create a tournament →
             </button>
           ) : (
             <div className="mt-3 flex flex-col items-center gap-1.5">

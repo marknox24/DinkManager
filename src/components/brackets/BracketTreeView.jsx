@@ -285,6 +285,7 @@ function DoubleEliminationTree({ tree, fullNames }) {
   // Showing the code line costs ~22px a box, so the slot grows to fit it.
   const base = densityFor(tree);
   const density = { ...base, showHeader: true, bothPlayers: true, matchH: base.showHeader ? base.matchH : base.matchH + 22 };
+  if (tree.style === 'split') return <SplitTree tree={tree} density={density} fullNames={fullNames} />;
   const finals = (
     <div className="ml-4 flex shrink-0 flex-col justify-center gap-4 self-center" style={{ width: fullNames ? 200 : 160 }}>
       {tree.finals.map((f) => (
@@ -305,13 +306,105 @@ function DoubleEliminationTree({ tree, fullNames }) {
     <div className="w-full overflow-x-auto pb-2">
       <div className="flex min-w-full flex-col gap-6 px-1 pt-1">
         <div>
-          <SideTitle density={density}>Winners bracket</SideTitle>
+          <SideTitle density={density}>Upper bracket</SideTitle>
           <SideColumns rounds={tree.rounds} density={density} fullNames={fullNames} trailing={finals} />
         </div>
         {tree.losers.length > 0 && (
           <div className="border-t border-ink-100 pt-4">
-            <SideTitle density={density}>Losers bracket</SideTitle>
+            <SideTitle density={density}>
+              Lower bracket <span className="ml-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-amber-700 ring-1 ring-amber-200">1 life left</span>
+            </SideTitle>
             <SideColumns rounds={tree.losers} density={density} fullNames={fullNames} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// The end of one split tree: its champion (or the Lower prize winner).
+function ChampionTile({ label, name, density, tone = 'amber' }) {
+  const tones = {
+    amber: ['bg-amber-50 ring-amber-200', 'text-amber-700', 'text-amber-900'],
+    sky: ['bg-sky-50 ring-sky-200', 'text-sky-700', 'text-sky-900'],
+  }[tone];
+  return (
+    <div className={`ml-4 shrink-0 self-center rounded-xl px-3 py-2 text-center ring-1 ${tones[0]}`} style={{ width: 160 }}>
+      <div className={`font-bold uppercase tracking-wide ${tones[1]} ${density.headerText}`}>{label}</div>
+      <div className={`font-display font-bold ${tones[2]} ${density.nameSize}`}>{name || 'To be decided'}</div>
+    </div>
+  );
+}
+
+// Split Double Elimination: the placement round first, then who it sent where
+// (once it's all in), then the Upper bracket (title, optional 3rd place) and
+// the Lower bracket (its own prize), each a plain knockout tree.
+function SplitTree({ tree, density, fullNames }) {
+  const upperTrailing = (
+    <div className="flex shrink-0 flex-col gap-4 self-center">
+      <ChampionTile label="Champion" name={tree.champion} density={density} />
+      {tree.thirdPlace && (
+        <div className="ml-4" style={{ width: fullNames ? 200 : 160 }}>
+          <div className={`${density.headerMb} text-center font-bold uppercase tracking-wide text-ink-500 ${density.headerText}`}>3rd Place</div>
+          <MatchBox match={tree.thirdPlace} fullNames={fullNames} density={density} />
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <div className="w-full overflow-x-auto pb-2">
+      <div className="flex min-w-full flex-col gap-6 px-1 pt-1">
+        {tree.placement.length > 0 && (
+          <div>
+            <SideTitle density={density}>Placement round</SideTitle>
+            <div className="flex flex-wrap gap-3">
+              {tree.placement[0].matches
+                .filter((m) => !m.isEmpty)
+                .map((m) => (
+                  <div key={m.key} style={{ width: fullNames ? 220 : 180 }}>
+                    <MatchBox match={m} fullNames={fullNames} density={density} />
+                  </div>
+                ))}
+            </div>
+            <p className="mt-2 px-1 text-xs text-ink-500">Winners go to the Upper bracket, losers to the Lower bracket.</p>
+          </div>
+        )}
+        {tree.placementResults && (
+          <div className="grid gap-2 sm:grid-cols-2" aria-label="Placement results">
+            {[
+              ['Upper bracket', tree.placementResults.upper, 'bg-emerald-50 ring-emerald-200 text-emerald-800'],
+              ['Lower bracket', tree.placementResults.lower, 'bg-sky-50 ring-sky-200 text-sky-800'],
+            ].map(([title, names, tone]) => (
+              <div key={title} className={`rounded-xl px-3 py-2 ring-1 ${tone}`}>
+                <div className="text-[11px] font-extrabold uppercase tracking-wide">
+                  {title} · {names.length}
+                </div>
+                <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                  {names.map((n) => (
+                    <li key={n} className="rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-semibold text-ink-800 ring-1 ring-black/5">
+                      {n}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+        {tree.rounds.length > 0 && (
+          <div className="border-t border-ink-100 pt-4">
+            <SideTitle density={density}>Upper bracket · for the title</SideTitle>
+            <SideColumns rounds={tree.rounds} density={density} fullNames={fullNames} trailing={upperTrailing} />
+          </div>
+        )}
+        {tree.losers.length > 0 && (
+          <div className="border-t border-ink-100 pt-4">
+            <SideTitle density={density}>Lower bracket · {tree.lowerPrize}</SideTitle>
+            <SideColumns
+              rounds={tree.losers}
+              density={density}
+              fullNames={fullNames}
+              trailing={<ChampionTile label={tree.lowerPrize} name={tree.lowerChampion} density={density} tone="sky" />}
+            />
           </div>
         )}
       </div>

@@ -10,14 +10,14 @@ import { hasPlayoffs, poolSizesFor } from '../../../utils/calculator/index.js';
 // field: it's stored as a Round Robin with doubleRoundRobin on, which is
 // all the engine needs. Playoffs aren't a format either — they're a switch
 // on either Round Robin, since they add a stage rather than replace one.
-const FORMATS = ['Round Robin', 'Double Round Robin', 'Single Elimination'];
+const FORMATS = ['Round Robin', 'Double Round Robin', 'Single Elimination', 'Double Elimination'];
 
 function formatValue(bracket) {
-  if (bracket.format === 'Single Elimination') return 'Single Elimination';
+  if (bracket.format === 'Single Elimination' || bracket.format === 'Double Elimination') return bracket.format;
   return bracket.doubleRoundRobin ? 'Double Round Robin' : 'Round Robin';
 }
 
-const isRoundRobin = (bracket) => bracket.format !== 'Single Elimination';
+const isRoundRobin = (bracket) => bracket.format !== 'Single Elimination' && bracket.format !== 'Double Elimination';
 
 // How many physical brackets this category produces — matches the real
 // product's model (a category can contain several brackets: one per group,
@@ -66,7 +66,7 @@ export default function BracketCard({ bracket, errors, totalMatches, onChange, o
   const set = (patch) => onChange(withValidAdvance({ ...bracket, ...patch }));
 
   const setFormat = (value) => {
-    if (value === 'Single Elimination') set({ format: 'Single Elimination' });
+    if (value === 'Single Elimination' || value === 'Double Elimination') set({ format: value });
     else set({ format: 'Round Robin', doubleRoundRobin: value === 'Double Round Robin' });
   };
 
@@ -163,8 +163,36 @@ export default function BracketCard({ bracket, errors, totalMatches, onChange, o
           </FormField>
         )}
 
-        {!roundRobin && (
-          <FormField label="3rd place match" hint="Only added when there's a real semifinal">
+        {bracket.format === 'Double Elimination' && (
+          <FormField
+            label="Bracket style"
+            hint={
+              bracket.elimStyle === 'split'
+                ? 'Round 1 sorts teams: winners play Upper for the title, losers play Lower for its own prize.'
+                : 'Everyone gets a second chance; the Lower bracket can still win it all.'
+            }
+          >
+            <Select value={bracket.elimStyle === 'split' ? 'split' : 'classic'} onChange={(e) => set({ elimStyle: e.target.value })} className={inputClass}>
+              <option value="classic">Classic</option>
+              <option value="split">Split after Round 1</option>
+            </Select>
+          </FormField>
+        )}
+
+        {bracket.format === 'Double Elimination' && bracket.elimStyle !== 'split' && (
+          <FormField
+            label="Grand Final"
+            hint={bracket.grandFinalReset === false ? 'One match decides the champion.' : "Counts the extra Grand Final 2 so the plan covers the longest day. It's only played if needed."}
+          >
+            <Select value={bracket.grandFinalReset === false ? 'single' : 'reset'} onChange={(e) => set({ grandFinalReset: e.target.value === 'reset' })} className={inputClass}>
+              <option value="reset">Reset match if needed</option>
+              <option value="single">One Grand Final match</option>
+            </Select>
+          </FormField>
+        )}
+
+        {(bracket.format === 'Single Elimination' || (bracket.format === 'Double Elimination' && bracket.elimStyle === 'split')) && (
+          <FormField label="3rd place match" hint={bracket.format === 'Double Elimination' ? 'Upper bracket semifinal losers play for 3rd' : "Only added when there's a real semifinal"}>
             <div className="flex h-[42px] items-center">
               <Switch checked={bracket.thirdPlace} onChange={(v) => set({ thirdPlace: v })} />
             </div>

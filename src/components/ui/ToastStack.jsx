@@ -22,6 +22,19 @@ export default function ToastStack() {
             <CheckCircle2 size={16} className="text-brand-400" />
           )}
           <span>{t.message}</span>
+          {t.action && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissToast(t.id);
+                t.action.onClick();
+              }}
+              className="press-scale -my-1 -mr-2 ml-1 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white hover:bg-white/25"
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

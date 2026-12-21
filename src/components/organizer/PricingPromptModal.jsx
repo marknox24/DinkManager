@@ -16,10 +16,62 @@ function planFeatures(plan) {
   const p = PLAN_LIMITS[plan];
   return [
     `${p.categories ?? 'Unlimited'} ${p.categories === 1 ? 'category' : 'categories'}`,
-    `Up to ${p.playersPerCategory} players/pairs per category`,
+    `Up to ${p.playersPerCategory} players or teams in each category`,
     `Up to ${p.courts} courts`,
-    p.csvImport ? 'Excel import' : 'No Excel import',
+    p.csvImport ? 'Add players from an Excel file' : 'No Excel file import',
   ];
+}
+
+// "Help me choose": the two questions a first-time organizer can answer
+// without knowing our plan names. Each answer is the most it allows; the
+// smallest paid plan that covers both is marked Best fit.
+const SIZE_CHOICES = [
+  { label: 'Up to 20', value: 20 },
+  { label: '21–30', value: 30 },
+  { label: '31–64', value: 64 },
+  { label: '65–128', value: 128 },
+];
+const CATEGORY_CHOICES = [
+  { label: '1–3', value: 3 },
+  { label: '4–5', value: 5 },
+  { label: '6–10', value: 10 },
+  { label: 'More than 10', value: Infinity },
+];
+export function bestFitPlan(size, cats) {
+  if (!size && !cats) return null;
+  return (
+    PAID_PLAN_ORDER.find((key) => {
+      const p = PLAN_LIMITS[key];
+      return (!size || p.playersPerCategory >= size) && (!cats || (p.categories ?? Infinity) >= cats);
+    }) ?? null
+  );
+}
+
+function ChoiceRow({ label, choices, value, onChange }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-semibold text-ink-700">{label}</span>
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+        {choices.map((c) => {
+          const on = c.value === value;
+          return (
+            <button
+              key={c.label}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(on ? null : c.value)}
+              className={`press-scale min-h-9 rounded-full border px-3.5 text-xs font-bold transition ${
+                on ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-200 bg-white text-ink-700 hover:border-brand-300'
+              }`}
+            >
+              {c.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export default function PricingPromptModal({ email, initialPlan, canStartTrial, onStartTrial, onSubmitted, onClose }) {
@@ -31,6 +83,9 @@ export default function PricingPromptModal({ email, initialPlan, canStartTrial, 
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [startingTrial, setStartingTrial] = useState(false);
+  const [size, setSize] = useState(null);
+  const [cats, setCats] = useState(null);
+  const fit = bestFitPlan(size, cats);
 
   useEffect(() => {
     getAppSettings()
@@ -76,7 +131,7 @@ export default function PricingPromptModal({ email, initialPlan, canStartTrial, 
   const info = plan ? PLAN_LIMITS[plan] : null;
 
   return (
-    <Modal open onClose={onClose} title={step === 'sent' ? 'Request sent' : 'Choose a plan for your event'} icon={Sparkles} maxWidth="max-w-4xl">
+    <Modal open onClose={onClose} title={step === 'sent' ? 'Request sent' : 'Create a tournament'} icon={Sparkles} maxWidth="max-w-4xl">
       {step === 'sent' ? (
         <div className="flex flex-col items-center gap-3 py-4 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -97,11 +152,15 @@ export default function PricingPromptModal({ email, initialPlan, canStartTrial, 
         <div className="flex flex-col gap-5">
           {step === 'choose' ? (
             <>
-              <p className="text-sm text-ink-600">One payment covers one event. Pick the plan that fits your tournament — you can also explore first.</p>
+              <p className="text-sm text-ink-600">One payment covers one tournament. Not sure which plan? Answer the two questions below and we'll mark the best fit.</p>
+              <div className="grid grid-cols-1 gap-3 rounded-2xl bg-ink-50/70 p-4 sm:grid-cols-2">
+                <ChoiceRow label="Players or teams in your biggest category" choices={SIZE_CHOICES} value={size} onChange={setSize} />
+                <ChoiceRow label="How many categories?" choices={CATEGORY_CHOICES} value={cats} onChange={setCats} />
+              </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {PAID_PLAN_ORDER.map((key) => {
                   const p = PLAN_LIMITS[key];
-                  const selected = key === plan;
+                  const selected = key === plan || key === fit;
                   return (
                     <button
                       key={key}
@@ -113,7 +172,12 @@ export default function PricingPromptModal({ email, initialPlan, canStartTrial, 
                         selected ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-ink-200 hover:border-brand-300 hover:bg-ink-50'
                       }`}
                     >
-                      <span className="font-display text-base font-bold text-ink-900">{p.label}</span>
+                      <span className="flex flex-wrap items-center gap-1.5 font-display text-base font-bold text-ink-900">
+                        {p.label}
+                        {key === fit && (
+                          <span className="rounded-full bg-brand-600 px-2 py-0.5 font-sans text-[10px] font-bold uppercase tracking-wide text-white">Best fit</span>
+                        )}
+                      </span>
                       <span className="mt-0.5 font-display text-xl font-bold text-ink-950">
                         ₱{p.price.toLocaleString('en-PH')} <span className="text-xs font-medium text-ink-400">/ event</span>
                       </span>
@@ -199,9 +263,10 @@ export default function PricingPromptModal({ email, initialPlan, canStartTrial, 
             )}
             <button
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold text-ink-500 transition hover:bg-ink-100"
+              title="Close this and look around your dashboard. You can create a tournament any time."
+              className="inline-flex items-center gap-1.5 rounded-full border border-ink-200 px-4 py-2 text-sm font-bold text-ink-700 transition hover:bg-ink-50 active:scale-[0.97]"
             >
-              <Compass size={14} /> Explore first
+              <Compass size={14} /> Look around first
             </button>
           </div>
         </div>

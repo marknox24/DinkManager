@@ -26,6 +26,8 @@ import { renderRichText } from '../../utils/richText';
 import { isValidProfileUrl, normalizeProfileUrl } from '../../utils/socialProfile';
 import { rememberRegistration, statusPath } from '../../utils/refunds';
 import { copyToClipboard } from '../../utils/clipboard';
+import LevelPicker from '../../components/public/LevelPicker';
+import { levelsOf } from '../../utils/partnerLevels';
 
 // Organizers use the link to look into a player's history, which they can't
 // do on a private profile. When the event requires the link, the notice says
@@ -96,6 +98,7 @@ export default function RegisterPage() {
   const [player1Shirt, setPlayer1Shirt] = useState('');
   const [player2Shirt, setPlayer2Shirt] = useState('');
   const [rating, setRating] = useState('');
+  const [level, setLevel] = useState('');
   const [paymentProofPath, setPaymentProofPath] = useState(null);
   const [paymentProofPreviewUrl, setPaymentProofPreviewUrl] = useState(null);
   const [uploadingPaymentProof, setUploadingPaymentProof] = useState(false);
@@ -162,6 +165,10 @@ export default function RegisterPage() {
   const ratingRequired = askRating && selectedCategory?.ask_rating === 'required';
   const ratingValue = rating.trim() === '' ? null : Number(rating);
   const ratingOk = ratingValue == null ? !ratingRequired : Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10;
+  // Skill levels inside a random partner category: the player picks one.
+  const levels = isRandomPartner ? levelsOf(selectedCategory) : [];
+  const chosenLevel = levels.find((l) => l.name === level)?.name || '';
+  const levelOk = levels.length === 0 || Boolean(chosenLevel);
   // Registration settings (event Settings > Registration). Each switch asks
   // for the field and requires it; switched off, the field isn't on the form
   // at all. Email and ID photos were always asked, so an event without the
@@ -181,7 +188,7 @@ export default function RegisterPage() {
       const shirtsOk = !shirtRequired || (player1Shirt && (!isDoubles || player2Shirt));
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       const profilesOk = !askProfile || profiles.every((p) => isValidProfileUrl(p) && p.trim());
-      return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed && (!askRating || ratingOk);
+      return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed && (!askRating || ratingOk) && levelOk;
     }
     if (steps[i] === 'More info') return fields.every((f) => !f.required || (customValues[f.id] && String(customValues[f.id]).trim()));
     if (steps[i] === 'Payment') return !!paymentProofPath;
@@ -192,10 +199,11 @@ export default function RegisterPage() {
   // canProceedFromStep, which stays the rule for moving on.
   const missingFor = (label) => {
     const m = {};
-    if (label === 'Category' && !categoryId) m.category = 'Choose a division to register for.';
+    if (label === 'Category' && !categoryId) m.category = 'Choose a category to register for.';
     if (label === 'Your details') {
       if (!player1Name.trim()) m.player1Name = isDoubles ? 'Enter player 1’s name.' : 'Enter your name.';
       if (isDoubles && !player2Name.trim()) m.player2Name = 'Enter player 2’s name.';
+      if (!levelOk) m.level = 'Pick your level.';
       if (askRating && !ratingOk) m.rating = ratingValue == null ? 'Enter your rating.' : 'Enter a rating between 0 and 10, like 3.25.';
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       profiles.forEach((p, i) => {
@@ -310,6 +318,7 @@ export default function RegisterPage() {
         player_name: player1Name.trim(),
         player2_name: isDoubles ? player2Name.trim() : null,
         ...(askRating && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
+        ...(chosenLevel ? { player_level: chosenLevel } : {}),
         player_email: email.trim() || null,
         phone: phone.trim(),
         club_name: clubName.trim() || null,
@@ -480,7 +489,19 @@ export default function RegisterPage() {
           ← {event.name}
         </Link>
 
-        <div className="mb-5 flex items-center gap-1.5">
+        {/* Where am I, and what am I signing up for: the step in words
+            (not only the bar) and the chosen category with its fee. */}
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <p className="text-xs font-bold text-ink-700">
+            Step {step + 1} of {steps.length}
+          </p>
+          {selectedCategory && currentLabel !== 'Category' && (
+            <p className="min-w-0 truncate text-xs font-semibold text-ink-600">
+              {selectedCategory.name} · {selectedCategory.fee_amount > 0 ? `${selectedCategory.fee_amount} ${selectedCategory.fee_currency}` : 'Free'}
+            </p>
+          )}
+        </div>
+        <div className="mb-5 flex items-center gap-1.5" aria-hidden="true">
           {steps.map((s, i) => (
             <div key={s} className={`h-1.5 flex-1 rounded-full ${i <= step ? 'bg-brand-600' : 'bg-ink-200'}`} />
           ))}
@@ -559,7 +580,7 @@ export default function RegisterPage() {
             <div className="flex flex-col gap-4">
               {isWaitlist && (
                 <div className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-800">
-                  <span className="font-bold">You&apos;re joining the waiting list for {selectedCategory?.name}.</span> Registration for this division is{' '}
+                  <span className="font-bold">You&apos;re joining the waiting list for {selectedCategory?.name}.</span> Registration for this category is{' '}
                   {selectedCategory?.registration_closed ? 'closed' : 'full'}. Just fill in your details — no payment needed now. The organizer will
                   contact you if a spot opens up.
                 </div>
@@ -579,15 +600,22 @@ export default function RegisterPage() {
                 <input
                   value={player1Name}
                   onChange={(e) => setPlayer1Name(e.target.value)}
+                  autoComplete="name"
+                  autoCapitalize="words"
                   aria-invalid={Boolean(missing.player1Name)}
                   className={fieldClass('player1Name')}
                 />
               </FormField>
+              {levels.length > 0 && (
+                <LevelPicker levels={levels} value={chosenLevel} onChange={setLevel} error={missing.level} />
+              )}
               {isDoubles && (
                 <FormField label="Player 2 name" required error={missing.player2Name}>
                   <input
                     value={player2Name}
                     onChange={(e) => setPlayer2Name(e.target.value)}
+                    autoComplete="off"
+                    autoCapitalize="words"
                     aria-invalid={Boolean(missing.player2Name)}
                     className={fieldClass('player2Name')}
                   />
@@ -623,11 +651,11 @@ export default function RegisterPage() {
               )}
               {askEmail && (
                 <FormField label="Email" required error={missing.email}>
-                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(missing.email)} className={fieldClass('email')} />
+                  <input type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(missing.email)} className={fieldClass('email')} />
                 </FormField>
               )}
               <FormField label="Phone number" required hint="Required — the fastest way for the organizer to reach you." error={missing.phone}>
-                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(missing.phone)} className={fieldClass('phone')} />
+                <input type="tel" autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(missing.phone)} className={fieldClass('phone')} />
               </FormField>
               {askRating && (
                 <FormField
@@ -647,10 +675,10 @@ export default function RegisterPage() {
                 </FormField>
               )}
               <FormField label="Club name" hint="Optional — helps the organizer balance brackets.">
-                <input value={clubName} onChange={(e) => setClubName(e.target.value)} className={inputClass} />
+                <input value={clubName} onChange={(e) => setClubName(e.target.value)} autoComplete="organization" className={inputClass} />
               </FormField>
               <FormField label="Address" hint="Optional">
-                <input value={address} onChange={(e) => setAddress(e.target.value)} className={inputClass} />
+                <input value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" className={inputClass} />
               </FormField>
               {askShirt && (
                 <ShirtSizeField

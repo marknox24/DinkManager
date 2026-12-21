@@ -11,9 +11,10 @@ export function useToast() {
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
-  const pushToast = useCallback((message, tone = 'success', duration = 3500) => {
+  // action (optional): { label, onClick } — a button on the toast, e.g. Undo.
+  const pushToast = useCallback((message, tone = 'success', duration = 3500, action = null) => {
     const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, message, tone }]);
+    setToasts((prev) => [...prev, { id, message, tone, action }]);
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), duration);
   }, []);
 

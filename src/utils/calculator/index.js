@@ -34,6 +34,8 @@ export function createEmptyBracket(overrides = {}) {
     teamCount: 8,
     doubleRoundRobin: false,
     thirdPlace: false,
+    grandFinalReset: true, // Double Elimination only: plan for the deciding Grand Final 2
+    elimStyle: 'classic', // Double Elimination only: 'classic' or 'split' (Round 1 sorts teams into Upper / Lower)
     splitIntoBrackets: false, // Round Robin only: divide teamCount into pools (groupSizes)
     playoffs: false, // Round Robin only: top advancePerGroup from each pool go on to a knockout bracket
     groupSizes: [4, 4],
@@ -74,7 +76,7 @@ export function validateBracket(bracket) {
 }
 
 function totalTeamsFor(bracket) {
-  if (bracket.format !== 'Single Elimination') {
+  if (bracket.format !== 'Single Elimination' && bracket.format !== 'Double Elimination') {
     return poolSizesFor(bracket).reduce((sum, s) => sum + (s || 0), 0);
   }
   return bracket.teamCount || 0;

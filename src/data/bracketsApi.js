@@ -18,7 +18,7 @@ import { compareMatchCode } from '../utils/match';
 import { getDeviceId } from '../lib/deviceId';
 import { computeReadySingleEliminationMatches } from '../utils/bracketTree';
 import { uniformMatchRows } from '../utils/forfeit';
-import { expectedMatchCount, isDoubleElimination, planDoubleEliminationRound1, readMeta, resolveBracket, toInsertRows } from '../utils/doubleElimination';
+import { CLASSIC, SPLIT, elimStyle, expectedMatchCount, isDoubleElimination, planDoubleEliminationRound1, readMeta, resolveBracket, toInsertRows } from '../utils/doubleElimination';
 
 // ---------------------------------------------------------------------------
 // OFFLINE-SYNC-AWARE MATCH WRITES
@@ -152,7 +152,9 @@ export function computeBracketProgress(category, brackets, teams, matches) {
       const meta = readMeta(bracketMatches);
       const drawn = meta ? meta.seeds.length : teams.filter((t) => t.bracket_id === b.id && !t.withdrawn_at).length;
       const resetPlayed = bracketMatches.some((m) => m.elim_side === 'grand_final_reset');
-      totalMatches = Math.max(actual ? actual.total : 0, expectedMatchCount(drawn, { reset: resetPlayed }));
+      const style = meta ? meta.style || CLASSIC : elimStyle(category);
+      const thirdPlace = meta ? Boolean(meta.thirdPlace) : style === SPLIT && category?.playoff_third_place !== false;
+      totalMatches = Math.max(actual ? actual.total : 0, expectedMatchCount(drawn, { reset: resetPlayed, style, thirdPlace }));
     }
     const completedCount = actual ? actual.completed : 0;
     return { bracket_id: b.id, letter: b.letter, kind: b.kind, teamCount, totalMatches, completedCount, remaining: totalMatches - completedCount, expected };
@@ -169,7 +171,7 @@ export function computeBracketProgress(category, brackets, teams, matches) {
 // total is always just the matches generated for it so far.
 export async function getBracketProgressForCategory(categoryId) {
   const [{ data: category, error: catErr }, { data: brackets, error: bracketErr }] = await Promise.all([
-    supabase.from('categories').select('format, games_per_team').eq('id', categoryId).single(),
+    supabase.from('categories').select('format, games_per_team, elim_style, playoff_third_place').eq('id', categoryId).single(),
     supabase.from('brackets').select('id, letter, kind, games_per_team').eq('category_id', categoryId),
   ]);
   if (catErr) throw catErr;
@@ -707,7 +709,7 @@ export async function getPreviewLiveSnapshot(eventId, categoryId) {
 // (categories.match_sequences, by team count) — the Generate popup passes
 // what the organizer just picked so the preview shows it before saving.
 export async function planMatchListForCategory(categoryId, { sequences } = {}) {
-  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team, match_sequences, elim_grand_final_reset').eq('id', categoryId).single();
+  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team, match_sequences, elim_grand_final_reset, elim_style, playoff_third_place').eq('id', categoryId).single();
   if (catErr) throw catErr;
   const format = category.format || '';
   const isDouble = /double round robin/i.test(format);
@@ -786,9 +788,11 @@ export async function planMatchListForCategory(categoryId, { sequences } = {}) {
   // seeds (see utils/doubleElimination.js). Teams that already withdrew are
   // left out of the seeding, the same as Single Elimination's draw.
   if (isDoubleElimination(format)) {
-    const reset = category.elim_grand_final_reset !== false;
-    const { rows, byes } = planDoubleEliminationRound1(brackets, teams, { reset });
-    return { kind: 'double_elimination', isDouble: false, reset, brackets, teams: allTeams, gamesByBracket: {}, rows, byes };
+    const style = elimStyle(category);
+    const reset = style === SPLIT ? false : category.elim_grand_final_reset !== false;
+    const thirdPlace = style === SPLIT && category.playoff_third_place !== false;
+    const { rows, byes } = planDoubleEliminationRound1(brackets, teams, { reset, style, thirdPlace });
+    return { kind: 'double_elimination', isDouble: false, reset, style, thirdPlace, brackets, teams: allTeams, gamesByBracket: {}, rows, byes };
   }
   const { rows, byes } = planSingleEliminationRound1(brackets, teams);
   return { kind: 'single_elimination', isDouble: false, brackets, teams: allTeams, gamesByBracket: {}, rows, byes };

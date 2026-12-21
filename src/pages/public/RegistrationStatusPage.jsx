@@ -60,7 +60,12 @@ export default function RegistrationStatusPage() {
                 {reg.player_name}
                 {reg.player2_name ? ` & ${reg.player2_name}` : ''}
               </h1>
-              {reg.category_name && <p className="mt-0.5 text-sm text-ink-600">{reg.category_name}</p>}
+              {reg.category_name && (
+                <p className="mt-0.5 text-sm text-ink-600">
+                  {reg.category_name}
+                  {reg.player_level ? ` · Level: ${reg.player_level}` : ''}
+                </p>
+              )}
               {reg.partner_name && (
                 <p className="mx-auto mt-3 w-fit rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700 ring-1 ring-brand-200">
                   Your partner: {reg.partner_name}

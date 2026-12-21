@@ -5,7 +5,8 @@
 // belongs to, which pair of tokens (or placeholder label) each needs, and
 // which items a later item depends on.
 import { generateRoundRobinRounds } from '../scheduling.js';
-import { roundRobinShape, singleEliminationShape, groupKnockoutShape, multiPoolRoundRobinShape } from './bracketMath.js';
+import { roundRobinShape, singleEliminationShape, groupKnockoutShape, multiPoolRoundRobinShape, doubleEliminationShape } from './bracketMath.js';
+import { roundLabel } from '../doubleElimination.js';
 
 // Playoffs are a switch on a Round Robin (`playoffs: true`), not a format
 // of their own. 'Round Robin + Playoffs' is the older spelling of the same
@@ -164,6 +165,55 @@ function singleElimItems(bracket, shape, matchMinutes) {
   return items;
 }
 
+// Double Elimination: one item per match that will really be played (byes
+// get none — they cost no court time), in the real bracket's own play order.
+// `roundNumber` is the structure's `order`, which already puts winners and
+// losers rounds in the order they can be played (Winners R2 and Losers R1
+// share a round, Losers R2 follows, and so on), so the scheduler's
+// round-level gate keeps every match behind the ones it depends on. A match
+// between two seeds is known from the start; every other one waits on
+// results and is a placeholder: "Winner of Match 5" / "Loser of Match 3".
+function doubleElimItems(bracket, shape, matchMinutes) {
+  const { structure } = shape;
+  // What feeds one side of a spot, as a seed or as a played match. A winner
+  // coming out of a bye spot is whoever stands on its other side.
+  const resolve = (src) => {
+    if (src.seed != null) return { seed: src.seed };
+    const node = structure.byId.get(src.winner ?? src.loser);
+    if (node.real) return { match: node, kind: src.winner ? 'Winner' : 'Loser' };
+    return resolve(node.aPresent ? node.a : node.b);
+  };
+  const label = (r) => (r.seed != null ? teamLabel(r.seed) : `${r.kind} of Match ${r.match.codeNumber}`);
+
+  const seen = new Map();
+  const items = [];
+  for (const node of structure.nodes.filter((n) => n.real)) {
+    const a = resolve(node.a);
+    const b = resolve(node.b);
+    const known = a.seed != null && b.seed != null;
+    const name = roundLabel(node.side, node.round);
+    const nth = (seen.get(name) || 0) + 1;
+    seen.set(name, nth);
+    const conditional = node.side === 'grand_final_reset';
+    items.push({
+      key: `${bracket.id}:DE:${node.codeNumber}`,
+      bracketId: bracket.id,
+      bracketName: bracket.name,
+      stage: 'knockout',
+      roundNumber: node.order,
+      matchLabel: conditional ? `${name} (only if needed)` : `${name} · Match ${nth}`,
+      matchNumber: node.codeNumber,
+      teamAId: known ? teamToken(bracket.id, a.seed) : null,
+      teamBId: known ? teamToken(bracket.id, b.seed) : null,
+      teamALabel: label(a),
+      teamBLabel: label(b),
+      projected: !known,
+      matchMinutes,
+    });
+  }
+  return items;
+}
+
 // Independent pools, no knockout — each pool is its own complete round
 // robin (optionally double), labeled "Bracket A/B/..." rather than "Group
 // A/B/..." so it reads as terminal (nothing advances out of it), unlike
@@ -310,6 +360,13 @@ export function buildBracketItems(bracket, globalMatchDurationMinutes) {
     const shape = singleEliminationShape(bracket.teamCount, { thirdPlace: bracket.thirdPlace });
     if (!shape.valid) return { items: [], warnings: [`${bracket.name}: ${shape.error}`], shape };
     return { items: singleElimItems(bracket, shape, matchMinutes), warnings: [], shape };
+  }
+
+  if (bracket.format === 'Double Elimination') {
+    const split = bracket.elimStyle === 'split';
+    const shape = doubleEliminationShape(bracket.teamCount, { reset: !split && bracket.grandFinalReset !== false, style: split ? 'split' : 'classic', thirdPlace: split && Boolean(bracket.thirdPlace) });
+    if (!shape.valid) return { items: [], warnings: [`${bracket.name}: ${shape.error}`], shape };
+    return { items: doubleElimItems(bracket, shape, matchMinutes), warnings: [], shape };
   }
 
   return { items: [], warnings: [`${bracket.name}: unsupported format "${bracket.format}".`], shape: null };

@@ -214,3 +214,90 @@ test('advancing more teams than the smallest group holds is flagged, not schedul
   assert.equal(items.length, 0);
   assert.match(warnings[0], /Group B has only 3 teams/);
 });
+
+// --- Double Elimination -----------------------------------------------------
+
+const deBracket = (overrides = {}) => ({ id: 'de', name: 'Open', format: 'Double Elimination', teamCount: 8, grandFinalReset: true, matchDurationMinutes: null, ...overrides });
+
+test('double elimination items: one per played match, in the real play order', () => {
+  for (const n of [3, 5, 8, 10, 14, 16]) {
+    for (const reset of [true, false]) {
+      const { items, warnings } = buildBracketItems(deBracket({ teamCount: n, grandFinalReset: reset }), 20);
+      assert.deepEqual(warnings, []);
+      assert.equal(items.length, 2 * n - 2 + (reset ? 1 : 0), `${n} teams, reset ${reset}`);
+      assert.equal(new Set(items.map((it) => it.key)).size, items.length, 'keys are unique');
+      assert.ok(items.every((it) => !it.isBye && it.stage === 'knockout' && it.matchMinutes === 20));
+    }
+  }
+});
+
+test('double elimination: only seed-vs-seed matches are known up front, the rest wait on results', () => {
+  const { items } = buildBracketItems(deBracket({ teamCount: 8 }), 20);
+  const known = items.filter((it) => !it.projected);
+  assert.equal(known.length, 4); // winners round 1
+  assert.ok(known.every((it) => it.teamAId && it.teamBId && it.roundNumber === 1));
+  assert.ok(items.filter((it) => it.projected).every((it) => it.teamAId === null && it.teamBId === null));
+  const loserDrop = items.find((it) => /^Lower Round 1/.test(it.matchLabel));
+  assert.match(loserDrop.teamALabel, /^Loser of Match \d+$/);
+});
+
+test('double elimination: a bye seed shows as that team, never as a missing match', () => {
+  // 6 teams in an 8-spot bracket: seeds 1 and 2 get byes.
+  const { items } = buildBracketItems(deBracket({ teamCount: 6 }), 20);
+  const labels = items.flatMap((it) => [it.teamALabel, it.teamBLabel]);
+  assert.ok(labels.includes('Team 1') && labels.includes('Team 2'));
+  assert.ok(labels.every((l) => /^(Team \d+|(Winner|Loser) of Match \d+)$/.test(l)));
+  // Every match a label points at exists.
+  const numbers = new Set(items.map((it) => it.matchNumber));
+  for (const l of labels) {
+    const m = /Match (\d+)$/.exec(l);
+    if (m) assert.ok(numbers.has(Number(m[1])), l);
+  }
+});
+
+test('double elimination: the reset match is last and marked as only if needed', () => {
+  const { items } = buildBracketItems(deBracket({ teamCount: 8 }), 20);
+  const last = items[items.length - 1];
+  assert.match(last.matchLabel, /Grand Final 2 \(only if needed\)/);
+  assert.equal(items.at(-2).matchLabel, 'Grand Final · Match 1');
+  const single = buildBracketItems(deBracket({ teamCount: 8, grandFinalReset: false }), 20).items;
+  assert.ok(!single.some((it) => /Grand Final 2/.test(it.matchLabel)));
+});
+
+test('double elimination: an item never waits on one that plays later', () => {
+  const { items } = buildBracketItems(deBracket({ teamCount: 12 }), 20);
+  const byNumber = new Map(items.map((it) => [it.matchNumber, it]));
+  for (const it of items) {
+    for (const l of [it.teamALabel, it.teamBLabel]) {
+      const m = /Match (\d+)$/.exec(l);
+      if (m) assert.ok(byNumber.get(Number(m[1])).roundNumber < it.roundNumber, `${it.matchLabel} <- ${l}`);
+    }
+  }
+});
+
+test('double elimination rejects fewer than 2 teams with a warning, not a throw', () => {
+  const { items, warnings } = buildBracketItems(deBracket({ teamCount: 1 }), 20);
+  assert.equal(items.length, 0);
+  assert.equal(warnings.length, 1);
+});
+
+test('Double Elimination split: same match count as the app, labels by side, 4-team minimum', () => {
+  for (const n of [4, 6, 9, 10, 16]) {
+    for (const thirdPlace of [false, true]) {
+      const { items, warnings, shape } = buildBracketItems(deBracket({ teamCount: n, elimStyle: 'split', thirdPlace }));
+      assert.deepEqual(warnings, []);
+      assert.equal(items.length, shape.totalMatches, `${n} teams`);
+    }
+  }
+  const { items } = buildBracketItems(deBracket({ teamCount: 10, elimStyle: 'split', thirdPlace: true }));
+  assert.equal(items.filter((it) => /^Placement Round/.test(it.matchLabel)).length, 5);
+  assert.ok(items.some((it) => /^Upper Final/.test(it.matchLabel)));
+  assert.ok(items.some((it) => /^Lower Final/.test(it.matchLabel)));
+  assert.ok(items.some((it) => /^Upper 3rd Place/.test(it.matchLabel)));
+  assert.ok(!items.some((it) => /Grand Final/.test(it.matchLabel)));
+  // Placement matches are known up front; everything after waits on results.
+  assert.ok(items.filter((it) => /^Placement/.test(it.matchLabel)).every((it) => !it.projected));
+  const small = buildBracketItems(deBracket({ teamCount: 3, elimStyle: 'split' }));
+  assert.equal(small.items.length, 0);
+  assert.match(small.warnings[0], /at least 4 teams/);
+});

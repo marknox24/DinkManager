@@ -62,12 +62,38 @@ export function seedOrder(size) {
 // Total matches a bracket of `teamCount` produces: every team but the
 // champion loses twice, the champion at most once — 2n - 2, plus the reset
 // match when it is played.
-export function expectedMatchCount(teamCount, { reset = false } = {}) {
+export function expectedMatchCount(teamCount, { reset = false, style = CLASSIC, thirdPlace = false } = {}) {
+  if (style === SPLIT) {
+    if (teamCount < SPLIT_MIN_TEAMS) return 0;
+    return splitStructure(teamCount, { thirdPlace }).nodes.filter((n) => n.real).length;
+  }
   if (teamCount < 2) return 0;
   return 2 * teamCount - 2 + (reset ? 1 : 0);
 }
 
-const SIDE_RANK = { winners: 0, winners_final: 0, losers: 1, losers_final: 1, grand_final: 2, grand_final_reset: 3 };
+// Bracket styles (categories.elim_style). Classic: losers drop into the
+// lower bracket and can still win it all. Split: Round 1 (the placement
+// round) only sorts teams — winners play the Upper bracket for the title,
+// losers play the Lower bracket for its own prize, and nobody crosses back.
+export const CLASSIC = 'classic';
+export const SPLIT = 'split';
+export const SPLIT_MIN_TEAMS = 4;
+export const elimStyle = (category) => (category?.elim_style === SPLIT ? SPLIT : CLASSIC);
+
+const SIDE_RANK = {
+  winners: 0,
+  winners_final: 0,
+  losers: 1,
+  losers_final: 1,
+  grand_final: 2,
+  grand_final_reset: 3,
+  placement: 0,
+  upper: 0,
+  upper_final: 0,
+  upper_third: 0.5,
+  lower: 1,
+  lower_final: 1,
+};
 
 // The whole bracket for `teamCount` teams. Each node is one spot in the
 // diagram: { id, side, round, index, order, a, b } where a/b are sources —
@@ -75,7 +101,8 @@ const SIDE_RANK = { winners: 0, winners_final: 0, losers: 1, losers_final: 1, gr
 // that are actually played (both sides have someone), and `codeNumber` their
 // match number; a spot with one empty side is a bye (its other side walks
 // through), one with two empty sides is nothing at all.
-export function buildStructure(teamCount, { reset = true } = {}) {
+export function buildStructure(teamCount, { reset = true, style = CLASSIC, thirdPlace = false } = {}) {
+  if (style === SPLIT) return splitStructure(teamCount, { thirdPlace });
   const size = bracketSize(teamCount);
   const k = Math.log2(size);
   const nodes = [];
@@ -136,6 +163,14 @@ export function buildStructure(teamCount, { reset = true } = {}) {
   // Which spots ever have someone in them: a seed past the team count is an
   // empty spot; a spot's winner exists if either side does, its loser only
   // if both do (a bye has no loser).
+  const sorted = [...nodes].sort((x, y) => x.order - y.order || SIDE_RANK[x.side] - SIDE_RANK[y.side] || x.index - y.index);
+  markPresent(sorted, byId, teamCount);
+  return { size, k, teamCount, reset, nodes: sorted, byId, lastLosersRound };
+}
+
+// Which spots ever have someone in them, which are really played, and their
+// match numbers in play order. Shared by both styles.
+function markPresent(sorted, byId, teamCount) {
   const present = new Map();
   const sourcePresent = (src) => {
     if (src.seed != null) return src.seed <= teamCount;
@@ -143,10 +178,7 @@ export function buildStructure(teamCount, { reset = true } = {}) {
     const both = present.get(node.id);
     return src.winner ? both.a || both.b : both.a && both.b;
   };
-  const sorted = [...nodes].sort((x, y) => x.order - y.order || SIDE_RANK[x.side] - SIDE_RANK[y.side] || x.index - y.index);
-  for (const node of sorted) {
-    present.set(node.id, { a: sourcePresent(node.a), b: sourcePresent(node.b) });
-  }
+  for (const node of sorted) present.set(node.id, { a: sourcePresent(node.a), b: sourcePresent(node.b) });
   let code = 0;
   for (const node of sorted) {
     const p = present.get(node.id);
@@ -155,25 +187,105 @@ export function buildStructure(teamCount, { reset = true } = {}) {
     node.real = p.a && p.b;
     if (node.real) node.codeNumber = ++code;
   }
-  return { size, k, teamCount, reset, nodes: sorted, byId, lastLosersRound };
 }
 
+// Split style. Placement round: everyone plays once, seed s against seed
+// s + m (m = half the field, rounded down) — 1 v 6, 2 v 7 ... for 10 teams —
+// so the top seeds don't meet first; with an odd count the top seed has a
+// bye straight into the Upper bracket. Then two single-elimination trees:
+// Upper over the placement winners (and the bye), Lower over the placement
+// losers, each with byes for its top entrants. Upper and Lower rounds run
+// side by side in play order. Optional Upper 3rd place match.
+const NOBODY = { seed: Number.MAX_SAFE_INTEGER };
+
+function splitStructure(teamCount, { thirdPlace = false } = {}) {
+  const nodes = [];
+  const byId = new Map();
+  const add = (node) => {
+    nodes.push(node);
+    byId.set(node.id, node);
+    return node;
+  };
+  const odd = teamCount % 2 === 1;
+  const m = Math.floor(teamCount / 2);
+  const base = odd ? 1 : 0;
+  for (let i = 0; i < m; i++) {
+    add({ id: `P1-${i}`, side: 'placement', round: 1, index: i, order: 1, a: { seed: base + 1 + i }, b: { seed: base + 1 + i + m } });
+  }
+  const upperEntrants = [...(odd ? [{ seed: 1 }] : []), ...Array.from({ length: m }, (_, i) => ({ winner: `P1-${i}` }))];
+  const lowerEntrants = Array.from({ length: m }, (_, i) => ({ loser: `P1-${i}` }));
+
+  const tree = (prefix, entrants, sideName) => {
+    if (entrants.length < 2) return null;
+    const size = bracketSize(entrants.length);
+    const k = Math.log2(size);
+    const order = seedOrder(size);
+    const entrant = (s) => (s <= entrants.length ? entrants[s - 1] : NOBODY);
+    for (let r = 1; r <= k; r++) {
+      const count = size / 2 ** r;
+      for (let i = 0; i < count; i++) {
+        add({
+          id: `${prefix}${r}-${i}`,
+          side: r === k ? `${sideName}_final` : sideName,
+          round: r,
+          index: i,
+          order: r + 1,
+          a: r === 1 ? entrant(order[2 * i]) : { winner: `${prefix}${r - 1}-${2 * i}` },
+          b: r === 1 ? entrant(order[2 * i + 1]) : { winner: `${prefix}${r - 1}-${2 * i + 1}` },
+        });
+      }
+    }
+    return k;
+  };
+  const upperRounds = tree('U', upperEntrants, 'upper');
+  const lowerRounds = tree('B', lowerEntrants, 'lower');
+  if (thirdPlace && upperRounds >= 2) {
+    const semi = upperRounds - 1;
+    add({ id: 'U3RD', side: 'upper_third', round: upperRounds, index: 0, order: upperRounds + 1, a: { loser: `U${semi}-0` }, b: { loser: `U${semi}-1` } });
+  }
+  const sorted = [...nodes].sort((x, y) => x.order - y.order || SIDE_RANK[x.side] - SIDE_RANK[y.side] || x.index - y.index);
+  markPresent(sorted, byId, teamCount);
+  return {
+    style: SPLIT,
+    teamCount,
+    reset: false,
+    thirdPlace: Boolean(thirdPlace && upperRounds >= 2),
+    nodes: sorted,
+    byId,
+    upperFinal: upperRounds ? `U${upperRounds}-0` : null,
+    lowerFinal: lowerRounds ? `B${lowerRounds}-0` : null,
+  };
+}
+
+// Both styles say Upper / Lower (what players call the two brackets); the
+// stored elim_side values of the classic style stay winners/losers.
 export function roundLabel(side, round) {
   switch (side) {
     case 'winners_final':
-      return 'Winners Final';
+    case 'upper_final':
+      return 'Upper Final';
     case 'losers_final':
-      return 'Losers Final';
+    case 'lower_final':
+      return 'Lower Final';
     case 'losers':
-      return `Losers Round ${round}`;
+    case 'lower':
+      return `Lower Round ${round}`;
     case 'grand_final':
       return 'Grand Final';
     case 'grand_final_reset':
       return 'Grand Final 2';
+    case 'placement':
+      return 'Placement Round';
+    case 'upper_third':
+      return 'Upper 3rd Place';
     default:
-      return `Winners Round ${round}`;
+      return `Upper Round ${round}`;
   }
 }
+
+// The second-chance side of either style (classic losers, split lower), for
+// screens that give it its own card or column.
+export const isLowerSide = (side) => Boolean(side && (side.startsWith('losers') || side.startsWith('lower')));
 
 // A match row's own label, from the columns saved on it — used by the
 // Match List, score sheets and the umpire phone (see matchLevelLabel).
@@ -204,7 +316,7 @@ const PENDING = { k: 'pending' };
 // its next spot so that match closes as a walkover, as in Single
 // Elimination). `ready` is every match that can be created right now.
 export function resolveBracket(meta, matches, teams = []) {
-  const structure = buildStructure(meta.seeds.length, { reset: meta.reset !== false });
+  const structure = buildStructure(meta.seeds.length, { reset: meta.reset !== false, style: meta.style === SPLIT ? SPLIT : CLASSIC, thirdPlace: Boolean(meta.thirdPlace) });
   const withdrawnIds = new Set(teams.filter((t) => t.withdrawn_at).map((t) => t.id));
   const rowsByCode = new Map();
   for (const m of matches) {
@@ -290,10 +402,21 @@ export function resolveBracket(meta, matches, teams = []) {
     out.set(node.id, { winner: PENDING, loser: PENDING });
   }
 
+  const decidedWinner = (row) => (row && row.status === 'completed' && !isDoubleForfeit(row) ? row.winner_team_id : null);
+  if (structure.style === SPLIT) {
+    // A tree whose final is a bye (e.g. a double forfeit upstream) has its
+    // champion walk through: take whoever comes out of the final spot.
+    const outOf = (id) => {
+      if (!id) return null;
+      const o = out.get(id)?.winner;
+      return o && o.k === 'team' ? o.id : null;
+    };
+    return { structure, spots, out, ready, champion: outOf(structure.upperFinal), lowerChampion: outOf(structure.lowerFinal) };
+  }
   const gfSpot = spots.get('GF');
   const resetSpot = spots.get('GF2');
   const decidingRow = resetSpot?.needed ? resetSpot.row : gfSpot?.row;
-  const champion = decidingRow && decidingRow.status === 'completed' && !isDoubleForfeit(decidingRow) ? decidingRow.winner_team_id : null;
+  const champion = decidedWinner(decidingRow);
 
   return { structure, spots, out, ready, champion };
 }
@@ -301,7 +424,13 @@ export function resolveBracket(meta, matches, teams = []) {
 // Round 1 for a freshly drawn bracket: seeds are `teamIds` in draw order.
 // Returns the rows to insert (no bracket_id/match_code yet — see
 // toInsertRows) and which seeds got a bye.
-export function planRound1(teamIds, { reset = true } = {}) {
+export function planRound1(teamIds, { reset = true, style = CLASSIC, thirdPlace = false } = {}) {
+  if (style === SPLIT) {
+    if (teamIds.length < SPLIT_MIN_TEAMS) return { meta: null, ready: [], byeSeeds: [] };
+    const meta = { seeds: teamIds, reset: false, style: SPLIT, thirdPlace: Boolean(thirdPlace), size: teamIds.length };
+    const { ready } = resolveBracket(meta, []);
+    return { meta, ready, byeSeeds: teamIds.length % 2 === 1 ? [1] : [] };
+  }
   if (teamIds.length < 2) return { meta: null, ready: [], byeSeeds: [] };
   const meta = { seeds: teamIds, reset, size: bracketSize(teamIds.length) };
   const { ready } = resolveBracket(meta, []);
@@ -324,14 +453,14 @@ export function toInsertRows(ready, bracket) {
 
 // Every bracket of a category, Round 1: teams already in draw order, the
 // same input planSingleEliminationRound1 takes.
-export function planDoubleEliminationRound1(brackets, teams, { reset = true } = {}) {
+export function planDoubleEliminationRound1(brackets, teams, { reset = true, style = CLASSIC, thirdPlace = false } = {}) {
   const rows = [];
   const byes = [];
   for (const b of brackets) {
     const bracketTeams = teams.filter((t) => t.bracket_id === b.id);
     const { ready, byeSeeds } = planRound1(
       bracketTeams.map((t) => t.id),
-      { reset }
+      { reset, style, thirdPlace }
     );
     rows.push(...toInsertRows(ready, b));
     for (const s of byeSeeds) byes.push({ bracket: b, team: bracketTeams[s - 1], seed: s });
@@ -342,10 +471,12 @@ export function planDoubleEliminationRound1(brackets, teams, { reset = true } = 
 // The bracket diagram: winners rounds, losers rounds and the finals, each a
 // list of boxes in the shape BracketTreeView's boxes take, with real names
 // where known and "Winner of A5" / "Loser of A5" where not yet.
-export function buildDoubleEliminationTree(letter, matches, teams = []) {
+export const DEFAULT_LOWER_PRIZE = 'Lower bracket champion';
+
+export function buildDoubleEliminationTree(letter, matches, teams = [], { lowerPrize } = {}) {
   const meta = readMeta(matches);
   if (!meta) return null;
-  const { structure, spots, champion } = resolveBracket(meta, matches, teams);
+  const { structure, spots, out, champion, lowerChampion } = resolveBracket(meta, matches, teams);
   const teamsById = new Map(teams.map((t) => [t.id, t]));
   const nameOf = (id) => {
     const t = teamsById.get(id);
@@ -417,6 +548,39 @@ export function buildDoubleEliminationTree(letter, matches, teams = []) {
       }));
   };
 
+  if (structure.style === SPLIT) {
+    // Who the placement round sent where, once every placement match is in:
+    // the moment to announce Upper and Lower before the trees fill in.
+    const placementNodes = structure.nodes.filter((n) => n.side === 'placement' && n.real);
+    const placementDone = placementNodes.length > 0 && placementNodes.every((n) => spots.get(n.id)?.row?.status === 'completed');
+    let placementResults = null;
+    if (placementDone) {
+      const pick = (which) =>
+        placementNodes
+          .map((n) => out.get(n.id)?.[which])
+          .filter((o) => o && (o.k === 'team' || o.k === 'dead'))
+          .map((o) => nameOf(o.id));
+      const byeSeed = meta.seeds.length % 2 === 1 ? [nameOf(meta.seeds[0])] : [];
+      placementResults = { upper: [...byeSeed, ...pick('winner')], lower: pick('loser') };
+    }
+    const thirdNode = structure.byId.get('U3RD');
+    return {
+      key: letter,
+      title: `Bracket ${letter}`,
+      kind: 'double',
+      style: SPLIT,
+      placement: roundsOf(['placement']),
+      placementResults,
+      rounds: roundsOf(['upper', 'upper_final']),
+      losers: roundsOf(['lower', 'lower_final']),
+      finals: [],
+      thirdPlace: thirdNode && (thirdNode.aPresent || thirdNode.bPresent) ? box(thirdNode) : null,
+      champion: champion ? nameOf(champion) : null,
+      lowerChampion: lowerChampion ? nameOf(lowerChampion) : null,
+      lowerPrize: (lowerPrize || '').trim() || DEFAULT_LOWER_PRIZE,
+    };
+  }
+
   const finals = [{ label: 'Grand Final', match: box(structure.byId.get('GF')) }];
   const resetSpot = spots.get('GF2');
   if (resetSpot && (resetSpot.needed || !resetSpot.decided)) {
@@ -426,7 +590,7 @@ export function buildDoubleEliminationTree(letter, matches, teams = []) {
           key: `${letter}-GF2`,
           matchCode: null,
           teamA: { label: 'Played only if', isPlaceholder: true },
-          teamB: { label: 'the losers champ wins', isPlaceholder: true },
+          teamB: { label: 'the lower bracket champ wins', isPlaceholder: true },
           winnerSide: null,
           status: 'projected',
         };
@@ -437,6 +601,7 @@ export function buildDoubleEliminationTree(letter, matches, teams = []) {
     key: letter,
     title: `Bracket ${letter}`,
     kind: 'double',
+    style: CLASSIC,
     rounds: roundsOf(['winners', 'winners_final']),
     losers: roundsOf(['losers', 'losers_final']),
     finals,

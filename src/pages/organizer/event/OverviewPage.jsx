@@ -74,17 +74,18 @@ export default function OverviewPage() {
     can('edit_event') && {
       id: 'categories',
       title: 'Categories',
-      what: 'The divisions players sign up for (e.g. Men’s Doubles 3.5), with fee and number of slots.',
-      // Round-robin categories should each have their knockout stage set up.
-      status: catCount > 0 && noKnockout.length === 0 ? 'done' : 'todo',
+      what: 'What players sign up for (e.g. Men’s Doubles 3.5), with the fee and how many can join.',
+      // A knockout stage after round robin is optional (pool standings can be
+      // the final result), so it's a tip here, never an unfinished step.
+      status: catCount > 0 ? 'done' : 'todo',
       detail:
-        noKnockout.length > 0
-          ? `${noKnockout.length === 1 ? `"${noKnockout[0].name}" has` : `${noKnockout.length} categories have`} no knockout stage yet`
-          : catCount > 0
-            ? plural(catCount, 'category')
-            : null,
-      warn: noKnockout.length > 0,
-      action: catCount > 0 ? 'Set up knockout' : 'Add categories',
+        catCount === 0
+          ? null
+          : noKnockout.length > 0
+            ? `${plural(catCount, 'category')} · Optional: ${noKnockout.length === 1 ? `"${noKnockout[0].name}" has` : `${noKnockout.length} have`} no knockout (final rounds) yet`
+            : plural(catCount, 'category'),
+      warn: false,
+      action: catCount > 0 ? 'Edit categories' : 'Add categories',
       onClick: go('edit?step=categories'),
     },
     can('edit_event') && {

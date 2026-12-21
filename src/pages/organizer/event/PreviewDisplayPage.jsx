@@ -703,7 +703,7 @@ export default function PreviewDisplayPage() {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
             {partnerPairs.length > 0 ? (
-              <PartnerReveal pairs={partnerPairs} variant="tv" />
+              <PartnerReveal pairs={partnerPairs} variant="tv" category={category} />
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-3 py-10 text-center">
                 <Shuffle size={36} className="animate-pulse-soft text-brand-500" />

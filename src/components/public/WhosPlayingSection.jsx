@@ -148,7 +148,7 @@ export default function WhosPlayingSection({ categories, counts, roster, closed,
       ) : rows.length === 0 ? (
         <div className="flex flex-col items-center gap-1 py-6 text-center">
           <p className="text-sm font-bold text-ink-800">Be the first to register</p>
-          <p className="text-xs text-ink-500">Choose a division above to sign up.</p>
+          <p className="text-xs text-ink-500">Choose a category above to sign up.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -198,7 +198,7 @@ export default function WhosPlayingSection({ categories, counts, roster, closed,
                 {selectedCategory && <span className="shrink-0 text-[11px] font-semibold text-ink-400">{slotsLabel(selectedCategory)}</span>}
               </div>
               {inDivision.length === 0 ? (
-                <p className="border-t border-ink-100 py-6 text-center text-sm text-ink-400">No one has registered for this division yet.</p>
+                <p className="border-t border-ink-100 py-6 text-center text-sm text-ink-400">No one has registered for this category yet.</p>
               ) : (
                 <ul className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
                   {inDivision.slice(0, PREVIEW_ROWS).map((row) => (

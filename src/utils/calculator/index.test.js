@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runCalculator, createEmptyBracket, validateBracket, DEFAULT_SETTINGS } from './index.js';
-import { roundRobinShape, singleEliminationShape, groupKnockoutShape, multiPoolRoundRobinShape } from './bracketMath.js';
+import { roundRobinShape, singleEliminationShape, groupKnockoutShape, multiPoolRoundRobinShape, doubleEliminationShape } from './bracketMath.js';
 
 const settings = (overrides = {}) => ({ ...DEFAULT_SETTINGS, date: '2026-06-01', courtCount: 6, ...overrides });
 
@@ -157,4 +157,27 @@ test('all at the same time: categories overlap on the shared courts', () => {
   const result = runCalculator({ brackets: [bracketA(), bracketB(), bracketC()], settings: settings({ categoryOrder: 'parallel' }) });
   const t = result.brackets.map((b) => b.timing);
   assert.ok(t[1].startMs < t[0].finishMs);
+});
+
+test('double elimination in a full schedule: counts, teams, and no match starts before the ones it depends on end', () => {
+  const de = { id: 'D', name: 'Open DE', format: 'Double Elimination', teamCount: 10, grandFinalReset: true, matchDurationMinutes: null };
+  const result = runCalculator({ brackets: [bracketA(), de], settings: settings() });
+  assert.equal(result.summary.totalMatches, roundRobinShape(6).totalMatches + doubleEliminationShape(10, { reset: true }).totalMatches);
+  assert.equal(result.summary.totalTeams, 6 + 10);
+  assert.deepEqual(result.warnings.filter((w) => w.type === 'bracket_invalid'), []);
+  const items = result.items.filter((it) => it.bracketId === 'D');
+  const byNumber = new Map(items.map((it) => [it.matchNumber, it]));
+  const placed = (it) => result.schedule.placedByKey.get(it.key);
+  for (const it of items) {
+    for (const l of [it.teamALabel, it.teamBLabel]) {
+      const m = /Match (\d+)$/.exec(l);
+      if (m) assert.ok(placed(byNumber.get(Number(m[1]))).endMs <= placed(it).startMs, `${it.matchLabel} waits for ${l}`);
+    }
+  }
+  assert.ok(result.brackets.find((b) => b.bracketId === 'D').timing.matchCount === 19);
+});
+
+test('validateBracket treats Double Elimination like the other knockout formats', () => {
+  assert.equal(validateBracket({ ...createEmptyBracket({ format: 'Double Elimination' }), teamCount: 8 }).valid, true);
+  assert.equal(validateBracket({ ...createEmptyBracket({ format: 'Double Elimination' }), teamCount: 1 }).valid, false);
 });

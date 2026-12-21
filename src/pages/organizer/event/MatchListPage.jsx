@@ -74,6 +74,7 @@ import { usableCourts } from '../../../utils/courts';
 import { bracketCourtMap, bracketSetOf, bracketSets, categoryCourts, compareForPlay, courtPerBracket, courtsLabel, lettersLabel, playOrderSummary, poolLetters } from '../../../utils/bracketSets';
 import { formatDuration } from '../../../utils/format';
 import { isDoubleElimination, isKnockoutFormat } from '../../../utils/formats';
+import { isLowerSide } from '../../../utils/doubleElimination';
 import { clearBlockedReason, forfeitResult, hasDependentMatch } from '../../../utils/forfeit';
 import { workloadFromMatches } from '../../../utils/umpireRotation';
 import { liveElapsedSeconds, matchResultLabel, resultTag, teamLabel } from '../../../utils/match';
@@ -470,8 +471,8 @@ export default function MatchListPage() {
       const set = setsOn ? bracketSetOf(activeCategory, m.bracket_letter, letters, event) : 0;
       // Double Elimination plays a winners and a losers round at the same
       // time (same round_number): each gets its own card, winners first.
-      const side = m.elim_side ? (m.elim_side.startsWith('losers') ? 1 : 0) : 0;
-      const key = setsOn ? `${set}:${r}` : m.elim_side ? `${r}:${m.elim_side.startsWith('losers') ? 'L' : 'W'}` : r;
+      const side = isLowerSide(m.elim_side) ? 1 : 0;
+      const key = setsOn ? `${set}:${r}` : m.elim_side ? `${r}:${side ? 'L' : 'W'}` : r;
       if (!grouped.has(key)) grouped.set(key, { key, set, round: r, side, setLetters: sets[set]?.letters ?? null, matches: [] });
       grouped.get(key).matches.push(m);
     });

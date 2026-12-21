@@ -319,9 +319,13 @@ export default function EventEditorPage() {
         ...('tie_breakers' in cat ? { tie_breakers: cat.tie_breakers || null } : {}),
         ...('umpire_settings' in cat ? { umpire_settings: cat.umpire_settings || null } : {}),
         ...('elim_grand_final_reset' in cat ? { elim_grand_final_reset: cat.elim_grand_final_reset !== false } : {}),
+        ...('elim_style' in cat ? { elim_style: cat.elim_style === 'split' ? 'split' : 'classic' } : {}),
+        ...('elim_lower_prize' in cat ? { elim_lower_prize: (cat.elim_lower_prize || '').trim().slice(0, 40) || null } : {}),
         ...('random_partner' in cat ? { random_partner: !!cat.random_partner && /doubles/i.test(cat.match_type || '') } : {}),
         ...('partner_balance' in cat ? { partner_balance: !!cat.partner_balance } : {}),
         ...('ask_rating' in cat ? { ask_rating: ['optional', 'required'].includes(cat.ask_rating) ? cat.ask_rating : 'off' } : {}),
+        ...('partner_levels' in cat ? { partner_levels: Array.isArray(cat.partner_levels) && cat.partner_levels.length ? cat.partner_levels : null } : {}),
+        ...('partner_blocked' in cat ? { partner_blocked: Array.isArray(cat.partner_blocked) && cat.partner_blocked.length ? cat.partner_blocked : null } : {}),
       });
       setCategories((prev) => prev.map((c) => (c.id === cat.id ? cat : c)));
     } catch (e) {
@@ -837,7 +841,7 @@ export default function EventEditorPage() {
 
           {step === 3 && (
             <>
-              <StepHeader title="Categories" subtitle="The divisions players sign up for. Add one per division, e.g. Men's Doubles 3.5 or Women's Singles Open." />
+              <StepHeader title="Categories" subtitle="What players sign up for. Add one for each group that plays separately, e.g. Men's Doubles 3.5 or Women's Singles Open." />
               {categories.length > 0 && (
                 <ol className="mb-4 grid grid-cols-1 gap-2 rounded-2xl bg-brand-50/60 p-3 text-xs text-ink-700 sm:grid-cols-3">
                   <li className="flex gap-2">
@@ -846,21 +850,21 @@ export default function EventEditorPage() {
                   </li>
                   <li className="flex gap-2">
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-extrabold text-white">2</span>
-                    <span>Check its name, format, slots and fee.</span>
+                    <span>Check its name, format, how many can join, and the fee.</span>
                   </li>
                   <li className="flex gap-2">
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-extrabold text-white">3</span>
-                    <span>For round robin, set up the <b>knockout stage</b>.</span>
+                    <span>Optional, for round robin: add a <b>knockout stage</b> (semifinals and a final).</span>
                   </li>
                 </ol>
               )}
               {(() => {
                 const noKnockout = categories.filter((c) => /round robin/i.test(c.format || '') && !c.playoff_enabled);
                 return noKnockout.length > 0 ? (
-                  <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
-                    <Award size={14} className="mt-px shrink-0" />
+                  <div className="mb-3 flex items-start gap-2 rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-xs text-ink-700">
+                    <Award size={14} className="mt-px shrink-0 text-brand-600" />
                     <span>
-                      {noKnockout.length === 1 ? `"${noKnockout[0].name}" has` : `${noKnockout.length} categories have`} no knockout stage yet — their pool standings will be the final result. Open{' '}
+                      <b>Optional:</b> {noKnockout.length === 1 ? `"${noKnockout[0].name}" has` : `${noKnockout.length} categories have`} no knockout stage, so the group standings are the final result. That's fine. Open{' '}
                       {noKnockout.length === 1 ? 'it' : 'each one'} and tap <b>Set up knockout stage</b> if you want quarterfinals, semifinals and a final.
                     </span>
                   </div>

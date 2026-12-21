@@ -46,7 +46,7 @@ export function priorStageOf(kind, ladderKinds) {
 // the pool round-robin round number when it isn't a playoff match. Shared by
 // the Match List round headers, the Start/Log-score modals, and the public
 // Preview Screen so the same match is always described the same way.
-// A Double Elimination match names its side instead ("Losers Round 2").
+// A Double Elimination match names its side instead ("Lower Round 2").
 export function matchLevelLabel(match) {
   if (match.playoff_stage) return PLAYOFF_STAGES[match.playoff_stage].label;
   return doubleEliminationLabel(match) ?? `Round ${match.round_number || 1}`;

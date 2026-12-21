@@ -29,11 +29,25 @@ function places(champion, runnerUp, third) {
 // played, otherwise the Grand Final. 2nd runner-up = loser of the losers final.
 function doubleEliminationPodium(tree) {
   if (!tree.champion) return null;
+  if (tree.style === 'split') return splitPodium(tree);
   const decider = [...(tree.finals || [])].reverse().map((f) => f.match).find(decided);
   if (!decider) return null;
   const losersFinal = tree.losers?.at(-1)?.matches?.[0];
   const third = decided(losersFinal) ? { names: [loserName(losersFinal)] } : { names: [], pending: Boolean(losersFinal && !losersFinal.isEmpty) };
   return places(winnerName(decider), loserName(decider), third);
+}
+
+// Split Double Elimination: the Upper bracket decides the podium like a
+// Single Elimination tree (its own 3rd place match, or both semifinal losers),
+// and the Lower bracket's winner gets their own line under the organizer's
+// prize name. The lower line shows once that bracket is decided.
+function splitPodium(tree) {
+  const list = knockoutPodium({ rounds: tree.rounds, thirdPlace: tree.thirdPlace });
+  if (!list) return null;
+  const lowerFinal = tree.losers?.at(-1)?.matches?.[0];
+  if (tree.lowerChampion) list.push({ place: 4, label: tree.lowerPrize, names: [tree.lowerChampion] });
+  else if (lowerFinal && !lowerFinal.isEmpty) list.push({ place: 4, label: tree.lowerPrize, names: [], pending: true });
+  return list;
 }
 
 // Single Elimination tree or playoff ladder: the last round's one match is

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ImagePlus, ListOrdered, Pencil, Trash2, Trophy } from 'lucide-react';
 import { CURRENCIES, MATCH_FORMATS, MATCH_TYPES } from '../../data/constants';
+import FormatPicker from './FormatPicker';
 import { isDoubleElimination } from '../../utils/formats';
 import { getEventMediaUrl, uploadEventMedia } from '../../data/eventsApi';
 import { PLAYOFF_STAGES, deriveLadderFromPlan } from '../../data/playoffApi';
@@ -15,6 +16,9 @@ import PlayoffStagesEditor from './PlayoffStagesEditor';
 import QualificationEditor from './QualificationEditor';
 import TieBreakerFields from './TieBreakerFields';
 import UmpireRulesFields from './UmpireRulesFields';
+import PartnerLevelsCard from './PartnerLevelsCard';
+import BracketStyleCard from './BracketStyleCard';
+import { levelsOf } from '../../utils/partnerLevels';
 
 // One category card. Collapsed it reads as a summary (name, format, fee and
 // whether a knockout stage is set); "Edit" opens it into numbered sections
@@ -83,10 +87,29 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
     }
   };
 
+  // Switching away from a Round-Robin-family format strands stale
+  // playoff/pool config — the Playoffs section below hides itself for this
+  // format, but that doesn't clear the underlying fields, so a category that
+  // once had playoffs configured could still show a leftover "Playoffs"
+  // tree/badge elsewhere after being switched to e.g. Single Elimination.
+  // Clear it in the same commit.
+  const changeFormat = (nextFormat) => {
+    const patch = { format: nextFormat };
+    if (!/round robin/i.test(nextFormat)) {
+      patch.playoff_enabled = false;
+      patch.playoff_pool_count = null;
+      patch.playoff_pool_pairs = [];
+      patch.playoff_advance_per_pool = 2;
+      patch.playoff_third_place = true;
+      patch.playoff_semifinal_seeding = 'crossover';
+    }
+    commit(patch);
+  };
   const isRR = /round robin/i.test(local.format || '');
   const summary = [
     local.random_partner ? `${local.match_type} (random partner)` : local.match_type,
-    local.format,
+    local.random_partner && levelsOf(local).length ? levelsOf(local).map((l) => l.name).join(' / ') : null,
+    isDoubleElimination(local.format) && local.elim_style === 'split' ? `${local.format} (split after Round 1)` : local.format,
     local.fee_amount > 0 ? `${local.fee_amount} ${local.fee_currency}` : 'Free',
     local.max_slots ? `Max ${local.max_slots}` : null,
     local.registration_closed ? 'Registration closed' : null,
@@ -190,74 +213,43 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                     </Select>
                   )}
                 </FormField>
-                <FormField label="Format">
+                <FormField
+                  label="Format"
+                  className="sm:col-span-2"
+                  hint={customFormat ? 'Type the format name players will see.' : 'How the games are played. Tap one.'}
+                >
                   {customFormat ? (
-                    <input
-                      value={local.format}
-                      onChange={(e) => set('format', e.target.value)}
-                      onBlur={() => commit({ format: local.format })}
-                      className={inputClass}
-                    />
+                    <div className="flex flex-col gap-1.5">
+                      <input
+                        value={local.format}
+                        onChange={(e) => set('format', e.target.value)}
+                        onBlur={() => commit({ format: local.format })}
+                        placeholder="e.g. King of the Court"
+                        className={inputClass}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomFormat(false);
+                          changeFormat('Round Robin');
+                        }}
+                        className="self-start rounded-full px-2 py-1.5 text-xs font-semibold text-brand-600 transition hover:bg-brand-50"
+                      >
+                        ← Back to the list of formats
+                      </button>
+                    </div>
                   ) : (
-                    <Select
+                    <FormatPicker
                       value={local.format}
-                      onChange={(e) => {
-                        if (e.target.value === 'Custom') {
-                          setCustomFormat(true);
-                          set('format', '');
-                        } else {
-                          const nextFormat = e.target.value;
-                          const patch = { format: nextFormat };
-                          // Switching away from a Round-Robin-family format
-                          // strands stale playoff/pool config — the Playoffs
-                          // section below hides itself for this format, but
-                          // that doesn't clear the underlying fields, so a
-                          // category that once had playoffs configured could
-                          // still show a leftover "Playoffs" tree/badge
-                          // elsewhere after being switched to e.g. Single
-                          // Elimination. Clear it in the same commit.
-                          if (!/round robin/i.test(nextFormat)) {
-                            patch.playoff_enabled = false;
-                            patch.playoff_pool_count = null;
-                            patch.playoff_pool_pairs = [];
-                            patch.playoff_advance_per_pool = 2;
-                            patch.playoff_third_place = true;
-                            patch.playoff_semifinal_seeding = 'crossover';
-                          }
-                          commit(patch);
-                        }
+                      onChange={changeFormat}
+                      onCustom={() => {
+                        setCustomFormat(true);
+                        set('format', '');
                       }}
-                      className={inputClass}
-                    >
-                      {MATCH_FORMATS.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </Select>
+                    />
                   )}
                 </FormField>
-                {isDoubleElimination(local.format) && (
-                  <>
-                    <FormField
-                      label="Grand Final"
-                      hint="Used when Round 1 is generated; a bracket already drawn keeps the choice it was drawn with."
-                    >
-                      <Select
-                        value={local.elim_grand_final_reset === false ? 'single' : 'reset'}
-                        onChange={(e) => commit({ elim_grand_final_reset: e.target.value === 'reset' })}
-                        className={inputClass}
-                      >
-                        <option value="reset">Reset match if needed (everyone loses twice)</option>
-                        <option value="single">One Grand Final match</option>
-                      </Select>
-                    </FormField>
-                    <p className="self-center rounded-xl bg-ink-50 px-3 py-2 text-xs text-ink-600">
-                      Works with any number of players — 6, 10, 12, 14, 16 and more. The bracket rounds up to 4, 8, 16, 32 or 64
-                      spots, and the empty spots are byes for the top seeds (draw order is the seeding).
-                    </p>
-                  </>
-                )}
+                {isDoubleElimination(local.format) && <BracketStyleCard local={local} commit={commit} />}
                 {/doubles/i.test(local.match_type || '') && (
                   <div className="flex flex-col gap-3 rounded-2xl border border-ink-100 bg-ink-50/60 p-3 sm:col-span-2">
                     <div className="flex items-start justify-between gap-3">
@@ -289,6 +281,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                             <option value="required">Required</option>
                           </Select>
                         </FormField>
+                        <PartnerLevelsCard category={local} commit={commit} />
                       </div>
                     )}
                   </div>
@@ -298,7 +291,10 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
 
           <Section n={next()} title="Slots & fee" hint="How many can join and what they pay.">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FormField label="Max slots" hint={`How many ${local.random_partner ? 'players' : 'teams'} can join. Leave empty for no limit.`}>
+                <FormField
+                  label={`How many ${local.random_partner ? 'players' : 'teams'} can join?`}
+                  hint="Leave empty for no limit. When it's full, new sign-ups go on the waiting list."
+                >
                   <input
                     type="number"
                     min={0}
@@ -313,7 +309,8 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                     <Select
                       value={local.fee_currency}
                       onChange={(e) => commit({ fee_currency: e.target.value })}
-                      className={`${inputClass} w-[6rem] shrink-0 pl-2.5`}
+                      className={`${inputClass} w-full pl-3`}
+                      wrapperClassName="w-[6.5rem] shrink-0"
                       dense
                     >
                       {CURRENCIES.map((c) => (
@@ -338,7 +335,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
               <div>
                 <div className="text-sm font-semibold text-ink-800">Accepting registrations</div>
                 <div className="text-xs text-ink-500">
-                  When off (or when Max slots is reached), new players can only join the waiting list — no payment asked.
+                  When off (or when the category is full), new players can only join the waiting list — no payment asked.
                 </div>
               </div>
               <Switch checked={!local.registration_closed} onChange={(open) => commit({ registration_closed: !open })} />
@@ -498,7 +495,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                       value={local.qualification_notes || ''}
                       onChange={(e) => set('qualification_notes', e.target.value)}
                       onBlur={() => commit({ qualification_notes: local.qualification_notes })}
-                      placeholder="e.g. Must not have finished 1st or 2nd in an Intermediate or higher division within the last 12 months."
+                      placeholder="e.g. Must not have finished 1st or 2nd in an Intermediate or higher category within the last 12 months."
                       className={textareaClass}
                     />
                   </FormField>

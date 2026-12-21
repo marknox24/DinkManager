@@ -19,14 +19,17 @@ function Picker({ label, options, value, onChange, format = String }) {
   );
 }
 
-function StageRow({ title, rules, onChange }) {
+// unset = nothing saved yet: no option looks picked, so the screen doesn't
+// show "11 · 0 · Sudden death" as chosen while the umpire still decides.
+function StageRow({ title, rules, onChange, unset }) {
+  const v = (x) => (unset ? undefined : x);
   return (
     <div className="rounded-xl border border-ink-100 bg-white p-3">
       <div className="mb-2 text-xs font-bold text-ink-800">{title}</div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <Picker label="Game to" options={UMPIRE_TARGETS} value={rules.target} onChange={(target) => onChange({ ...rules, target })} />
-        <Picker label="Timeouts per team" options={UMPIRE_TIMEOUTS} value={rules.timeouts} onChange={(timeouts) => onChange({ ...rules, timeouts })} />
-        <Picker label="Winning point" options={UMPIRE_WIN_BY} value={rules.winBy} onChange={(winBy) => onChange({ ...rules, winBy })} format={winByLabel} />
+        <Picker label="Game to" options={UMPIRE_TARGETS} value={v(rules.target)} onChange={(target) => onChange({ ...rules, target })} />
+        <Picker label="Timeouts per team" options={UMPIRE_TIMEOUTS} value={v(rules.timeouts)} onChange={(timeouts) => onChange({ ...rules, timeouts })} />
+        <Picker label="Winning point" options={UMPIRE_WIN_BY} value={v(rules.winBy)} onChange={(winBy) => onChange({ ...rules, winBy })} format={winByLabel} />
       </div>
     </div>
   );
@@ -44,6 +47,7 @@ export default function UmpireRulesFields({ value, onChange, hasKnockout }) {
   // also lock the game rules on the phones.
   const save = (next) => onChange({ ...(value || {}), pool: next.pool, knockout: next.knockout });
   const medical = medicalMinutesFor(value);
+  const unset = !value?.pool;
 
   return (
     <div className="rounded-2xl border border-ink-100 bg-ink-50/60 p-3">
@@ -56,13 +60,17 @@ export default function UmpireRulesFields({ value, onChange, hasKnockout }) {
       </div>
       {hasKnockout ? (
         <div className="flex flex-col gap-2">
-          <StageRow title="Pool play" rules={pool} onChange={(r) => save({ pool: r, knockout })} />
-          <StageRow title="Knockout (quarterfinal, semifinal, final)" rules={knockout} onChange={(r) => save({ pool, knockout: r })} />
+          <StageRow title="Pool play" rules={pool} unset={unset} onChange={(r) => save({ pool: r, knockout })} />
+          <StageRow title="Knockout (quarterfinal, semifinal, final)" rules={knockout} unset={unset} onChange={(r) => save({ pool, knockout: r })} />
         </div>
       ) : (
-        <StageRow title="Every match" rules={pool} onChange={(r) => save({ pool: r, knockout: r })} />
+        <StageRow title="Every match" rules={pool} unset={unset} onChange={(r) => save({ pool: r, knockout: r })} />
       )}
-      {!value?.pool && <p className="mt-2 text-[11px] text-ink-500">Not set yet — until you pick, the umpire chooses on the phone.</p>}
+      {unset && (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+          Not chosen yet, so the umpire picks on their phone. Tap a choice above to set it for every umpire.
+        </p>
+      )}
       <div className="mt-2 rounded-xl border border-ink-100 bg-white p-3">
         <div className="mb-2 text-xs font-bold text-ink-800">Medical timeout</div>
         <div className="grid grid-cols-1 items-end gap-2.5 sm:grid-cols-2">

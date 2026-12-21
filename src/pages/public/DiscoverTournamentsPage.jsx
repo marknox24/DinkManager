@@ -20,7 +20,7 @@ export default function DiscoverTournamentsPage() {
   useSeo({
     title: 'Upcoming Pickleball Tournaments — Find & Register | DinkManager',
     description:
-      'Browse upcoming pickleball tournaments, check divisions, fees and prizes, and register online in minutes.',
+      'Browse upcoming pickleball tournaments, check categories, fees and prizes, and register online in minutes.',
     path: '/tournaments',
   });
   const { pushToast } = useToast();

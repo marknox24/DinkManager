@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roundRobinShape, singleEliminationShape, groupKnockoutShape, multiPoolRoundRobinShape } from './bracketMath.js';
+import { roundRobinShape, singleEliminationShape, groupKnockoutShape, multiPoolRoundRobinShape, doubleEliminationShape } from './bracketMath.js';
 
 // --- Round Robin -----------------------------------------------------------
 
@@ -174,4 +174,25 @@ test('double round robin doubles every pool\'s match count', () => {
 test('multi-pool round robin rejects an empty list and a bracket with fewer than 2 teams, without throwing', () => {
   assert.equal(multiPoolRoundRobinShape({ groupSizes: [] }).valid, false);
   assert.equal(multiPoolRoundRobinShape({ groupSizes: [1, 5] }).valid, false);
+});
+
+// --- Double Elimination -----------------------------------------------------
+
+test('double elimination: everyone but the champion loses twice, so 2n-2 matches (+1 with the reset)', () => {
+  for (const n of [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 32]) {
+    const none = doubleEliminationShape(n, { reset: false });
+    const reset = doubleEliminationShape(n, { reset: true });
+    assert.equal(none.totalMatches, 2 * n - 2, `${n} teams, one Grand Final`);
+    assert.equal(reset.totalMatches, 2 * n - 1, `${n} teams, with reset`);
+    // The formula and the real bracket layout agree on how many get played.
+    assert.equal(none.realMatches, none.totalMatches);
+    assert.equal(reset.realMatches, reset.totalMatches);
+  }
+});
+
+test('double elimination reports byes and rejects fewer than 2 teams', () => {
+  assert.equal(doubleEliminationShape(8).byeCount, 0);
+  assert.equal(doubleEliminationShape(10).byeCount, 6);
+  assert.equal(doubleEliminationShape(1).valid, false);
+  assert.equal(doubleEliminationShape(0).valid, false);
 });

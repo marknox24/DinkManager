@@ -60,18 +60,25 @@ import { renderRichText, stripRichText } from '../../utils/richText';
 const CONTACT_ICONS = { Phone, Email: Mail, Website: Globe };
 const COURT_TYPE_ICONS = { indoor: Home, outdoor: Sun, mixed: CloudSun };
 
-function FactTile({ icon: Icon, sub, label }) {
+// wide: the facts players need in full (when, where, registration window)
+// take the whole row on phones instead of being cut off at half width.
+function FactTile({ icon: Icon, sub, label, wide }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-xl bg-ink-50 px-3.5 py-3">
+    <div className={`flex items-center gap-2.5 rounded-xl bg-ink-50 px-3.5 py-3 ${wide ? 'col-span-2 sm:col-span-1' : ''}`}>
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-brand-600">
         <Icon size={15} />
       </span>
       <div className="min-w-0">
         <div className="text-[10px] font-bold uppercase tracking-wide text-ink-400">{sub}</div>
-        <div className="truncate text-sm font-semibold text-ink-800">{label}</div>
+        <div className="break-words text-sm font-semibold leading-snug text-ink-800">{label}</div>
       </div>
     </div>
   );
+}
+
+function spotsLeftLabel(max, taken) {
+  const left = Math.max(0, max - taken);
+  return left === 0 ? 'Full' : `${left} spot${left === 1 ? '' : 's'} left`;
 }
 
 function availabilityLabel(closed, waitlist) {
@@ -87,7 +94,7 @@ function availabilityTone(closed, waitlist) {
   return 'bg-brand-50 text-brand-700';
 }
 
-function CategoryCard({ cat, count, closed, myReg, onViewDetails }) {
+function CategoryCard({ cat, count, closed, myReg, onViewDetails, linkBase }) {
   const [expanded, setExpanded] = useState(false);
   const activeCount = count?.active_count || 0;
   const waitlist = waitlistReason(cat, activeCount);
@@ -99,6 +106,7 @@ function CategoryCard({ cat, count, closed, myReg, onViewDetails }) {
   const unavailable = Boolean(closed || waitlist);
   const muted = unavailable ? 'opacity-55 grayscale' : '';
   const fillPct = cat.max_slots ? Math.min(100, Math.round((activeCount / cat.max_slots) * 100)) : 0;
+  const hasExtra = Boolean(cat.image_path || longDescription || cat.prize_second_runner_up);
 
   return (
     <div
@@ -114,7 +122,7 @@ function CategoryCard({ cat, count, closed, myReg, onViewDetails }) {
       <div className={`mt-1 text-xs text-ink-500 ${muted}`}>
         {cat.random_partner ? `${cat.match_type} (random partner, sign up alone)` : cat.match_type} &middot; {cat.format} &middot;{' '}
         {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
-        {cat.max_slots ? ` · ${activeCount}/${cat.max_slots} slots` : ''}
+        {cat.max_slots ? ` · ${spotsLeftLabel(cat.max_slots, activeCount)}` : ''}
       </div>
       {cat.max_slots != null && cat.max_slots > 0 && (
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-ink-100" aria-hidden="true">
@@ -140,22 +148,46 @@ function CategoryCard({ cat, count, closed, myReg, onViewDetails }) {
         )}
         {hasQualification && (
           <div className="mt-1 flex items-center gap-1 text-xs text-brand-600">
-            <ShieldCheck size={12} /> Qualification requirements apply
+            <ShieldCheck size={12} /> Rules on who can join
           </div>
         )}
       </div>
-      <button
-        onClick={() => onViewDetails(cat)}
-        className={`mt-3 flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-center text-xs font-bold transition-colors ${
-          closed
-            ? 'bg-ink-100 text-ink-600 hover:bg-ink-200'
-            : waitlist
-              ? 'bg-white text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50'
-              : 'bg-brand-600 text-white shadow-sm hover:bg-brand-700'
-        }`}
-      >
-        <ShieldCheck size={13} /> {closed ? 'View division details' : waitlist ? 'View details · Join waiting list' : 'View qualification & register'}
-      </button>
+      {/* Open category with no requirements: go straight to the form (the
+          popup would only repeat this card). Requirements: show them first.
+          Extra details (photo, long text, prizes): an optional link. */}
+      {!unavailable && !hasQualification ? (
+        <div className="mt-3 flex flex-col gap-1.5">
+          <Link
+            to={`${linkBase}/register?category=${cat.id}`}
+            className="press-scale flex min-h-11 items-center justify-center rounded-full bg-brand-600 px-4 py-2 text-center text-sm font-bold text-white shadow-sm transition-colors hover:bg-brand-700"
+          >
+            Register
+          </Link>
+          {hasExtra && (
+            <button
+              type="button"
+              onClick={() => onViewDetails(cat)}
+              className="self-center rounded-full px-3 py-1.5 text-xs font-bold text-brand-600 transition-colors hover:bg-brand-50"
+            >
+              More details
+            </button>
+          )}
+        </div>
+      ) : (
+        <button
+          onClick={() => onViewDetails(cat)}
+          className={`press-scale mt-3 flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-center text-sm font-bold transition-colors ${
+            closed
+              ? 'bg-ink-100 text-ink-600 hover:bg-ink-200'
+              : waitlist
+                ? 'bg-white text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50'
+                : 'bg-brand-600 text-white shadow-sm hover:bg-brand-700'
+          }`}
+        >
+          {hasQualification && !unavailable && <ShieldCheck size={14} />}
+          {closed ? 'View category details' : waitlist ? 'Join waiting list' : 'See who can join & register'}
+        </button>
+      )}
     </div>
   );
 }
@@ -174,7 +206,7 @@ function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
           <span className="text-xs text-ink-500">
             {cat.random_partner ? `${cat.match_type} (random partner, sign up alone)` : cat.match_type} &middot; {cat.format} &middot;{' '}
         {cat.fee_amount > 0 ? `${cat.fee_amount} ${cat.fee_currency}` : 'Free'}
-            {cat.max_slots ? ` · ${activeCount}/${cat.max_slots} slots` : ''}
+            {cat.max_slots ? ` · ${spotsLeftLabel(cat.max_slots, activeCount)}` : ''}
           </span>
         </div>
 
@@ -224,7 +256,7 @@ function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
 
         {(cat.image_path || cat.description) && (
           <div className="rounded-2xl border border-ink-100 bg-ink-50/40 p-4">
-            <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-400">About this division</h4>
+            <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-400">About this category</h4>
             {cat.image_path && (
               <img
                 src={getEventMediaUrl(cat.image_path)}
@@ -240,14 +272,14 @@ function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
 
         {myReg && (
           <p className="text-xs text-ink-500">
-            You already have a <span className="font-semibold text-ink-700">{myReg.status}</span> registration in this division.
+            You already have a <span className="font-semibold text-ink-700">{myReg.status}</span> registration in this category.
           </p>
         )}
 
         {!closed && waitlist && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <span className="font-semibold">
-              {waitlist === 'closed' ? 'Registration for this division is closed.' : 'This division is full.'}
+              {waitlist === 'closed' ? 'Registration for this category is closed.' : 'This category is full.'}
             </span>{' '}
             You can still join the waiting list — no payment needed now. The organizer will contact you if a spot opens.
           </div>
@@ -262,7 +294,7 @@ function CategoryDetailModal({ cat, count, linkBase, closed, myReg, onClose }) {
             to={`${linkBase}/register?category=${cat.id}`}
             className="block rounded-full bg-brand-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
-            {waitlist ? 'Join waiting list' : 'Register for this division'}
+            {waitlist ? 'Join waiting list' : 'Register for this category'}
           </Link>
         )}
       </div>
@@ -330,10 +362,10 @@ function eventSeo(event, categories, { token, slug }) {
   const city = cityOf(event.location_address);
   const when = formatDateRange(event.start_date, event.end_date, '');
   const lead = ['Pickleball tournament', when && `on ${when}`, event.location_address && `at ${event.location_address}`].filter(Boolean).join(' ');
-  const divisions = categories.length > 0 ? ` ${categories.length} division${categories.length === 1 ? '' : 's'}.` : '';
+  const divisions = categories.length > 0 ? ` ${categories.length} categor${categories.length === 1 ? 'y' : 'ies'}.` : '';
   return {
     title: `${event.name} — Pickleball Tournament${city ? ` in ${city}` : ''} | DinkManager`,
-    description: truncate(`${lead}.${divisions} ${stripRichText(event.description) || 'View divisions, fees and prizes, and register online.'}`, 160),
+    description: truncate(`${lead}.${divisions} ${stripRichText(event.description) || 'View categories, fees and prizes, and register online.'}`, 160),
     path,
     image: event.cover_photo_path ? getEventMediaUrl(event.cover_photo_path) : undefined,
     jsonLd: eventJsonLd(event, categories, path),
@@ -360,6 +392,17 @@ export default function PublicEventPage() {
   const [rosterExpanded, setRosterExpanded] = useState(() => window.location.hash === '#players');
 
   const linkBase = token ? `/t/${token}` : `/e/${slug}`;
+  // The phone's floating "Register now" bar slides away while the category
+  // list is on screen — tapping it there would do nothing.
+  const [categoriesEl, setCategoriesEl] = useState(null);
+  const [categoriesInView, setCategoriesInView] = useState(false);
+  useEffect(() => {
+    if (!categoriesEl || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(([entry]) => setCategoriesInView(entry.isIntersecting), { rootMargin: '0px 0px -30% 0px' });
+    io.observe(categoriesEl);
+    return () => io.disconnect();
+  }, [categoriesEl]);
+
   // Registrations made on this device (guests included), so a player can
   // always get back to their status even when the player list is hidden.
   const savedForEventId = event?.id;
@@ -453,7 +496,7 @@ export default function PublicEventPage() {
     if (amounts.every((a) => a === 0)) {
       feeLabel = 'Free';
     } else if (currencies.size > 1) {
-      feeLabel = 'Fees vary by division';
+      feeLabel = 'Fees vary by category';
     } else {
       const min = Math.min(...amounts);
       const max = Math.max(...amounts);
@@ -464,10 +507,11 @@ export default function PublicEventPage() {
   const activeCountFor = (c) => counts.find((x) => x.category_id === c.id)?.active_count || 0;
   const allWaitlisted = categories.length > 0 && categories.every((c) => waitlistReason(c, activeCountFor(c)));
   const cappedCategories = categories.filter((c) => c.max_slots != null && !c.registration_closed);
+  const allCapped = categories.every((c) => c.max_slots != null || c.registration_closed);
   const totalCap = cappedCategories.reduce((sum, c) => sum + c.max_slots, 0);
   const totalFilled = cappedCategories.reduce((sum, c) => sum + Math.min(c.max_slots, activeCountFor(c)), 0);
   const slotsInfo =
-    cappedCategories.length > 0 || allWaitlisted
+    (cappedCategories.length > 0 && allCapped) || allWaitlisted
       ? {
           total: totalCap,
           filled: totalFilled,
@@ -479,19 +523,20 @@ export default function PublicEventPage() {
   const prizeCount = categories.filter((c) => c.prize_champion).length;
 
   const facts = [
-    { icon: CalendarDays, sub: 'When', label: formatDateRange(event.start_date, event.end_date, 'Dates to be announced') },
+    { icon: CalendarDays, wide: true, sub: 'When', label: formatDateRange(event.start_date, event.end_date, 'Dates to be announced') },
     (event.registration_open_date || event.registration_close_date) && {
       icon: CalendarDays,
+      wide: true,
       sub: 'Registration window',
       label: formatDateRange(event.registration_open_date, event.registration_close_date),
     },
-    event.location_address && { icon: MapPin, sub: 'Where', label: event.location_address },
+    event.location_address && { icon: MapPin, wide: true, sub: 'Where', label: event.location_address },
     event.num_courts != null && { icon: LayoutGrid, sub: 'Courts', label: `${usableCourts(event)} court${usableCourts(event) === 1 ? '' : 's'}` },
     event.court_type && { icon: COURT_TYPE_ICONS[event.court_type] || LayoutGrid, sub: 'Court type', label: COURT_TYPES.find((c) => c.value === event.court_type)?.label },
-    categories.length > 0 && { icon: Trophy, sub: 'Divisions', label: `${categories.length} division${categories.length === 1 ? '' : 's'}` },
+    categories.length > 0 && { icon: Trophy, sub: 'Categories', label: `${categories.length} categor${categories.length === 1 ? 'y' : 'ies'}` },
     feeLabel && { icon: Coins, sub: 'Registration fee', label: feeLabel },
     matchTypes.length === 1 && { icon: Users, sub: 'Open to', label: matchTypes[0] },
-    matchTypes.length > 1 && { icon: Users, sub: 'Open to', label: 'All levels — see divisions' },
+    matchTypes.length > 1 && { icon: Users, sub: 'Open to', label: 'All levels — see categories' },
     formats.length === 1 && { icon: Layers, sub: 'Format', label: formats[0] },
   ].filter(Boolean);
 
@@ -555,7 +600,7 @@ export default function PublicEventPage() {
                 <QrCode size={14} /> QR code
               </button>
               <a href="#divisions" className="rounded-full bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700">
-                {event.status === 'finished' ? 'View divisions' : 'Register now'}
+                {event.status === 'finished' ? 'View categories' : 'Register now'}
               </a>
               {mySavedRegs.length > 0 && (
                 <Link
@@ -575,7 +620,7 @@ export default function PublicEventPage() {
                   </div>
                   {slotsInfo.total > 0 && (
                     <span className="text-[11px] text-ink-400">
-                      {slotsInfo.filled}/{slotsInfo.total}
+                      {slotsInfo.filled} of {slotsInfo.total} taken
                     </span>
                   )}
                 </div>
@@ -600,27 +645,27 @@ export default function PublicEventPage() {
             {facts.length > 0 && (
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {facts.map((f, i) => (
-                  <FactTile key={i} icon={f.icon} sub={f.sub} label={f.label} />
+                  <FactTile key={i} icon={f.icon} sub={f.sub} label={f.label} wide={f.wide} />
                 ))}
               </div>
             )}
           </div>
         </div>
 
-        <section id="divisions" className="scroll-mt-6 rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
+        <section ref={setCategoriesEl} id="divisions" className="scroll-mt-6 rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
                 <Trophy size={17} strokeWidth={2.3} />
               </span>
               <div>
-                <h2 className="font-display text-base font-bold text-ink-900">Divisions</h2>
-                <p className="text-xs text-ink-500">{event.status === 'finished' ? 'This event has ended — registration is closed.' : 'Choose a division to register.'}</p>
+                <h2 className="font-display text-base font-bold text-ink-900">Categories</h2>
+                <p className="text-xs text-ink-500">{event.status === 'finished' ? 'This event has ended — registration is closed.' : 'Choose a category to register.'}</p>
               </div>
             </div>
             {prizeCount > 0 && (
               <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700">
-                <Trophy size={12} /> Prizes for {prizeCount} of {categories.length} division{categories.length === 1 ? '' : 's'}
+                <Trophy size={12} /> Prizes for {prizeCount} of {categories.length} categor{categories.length === 1 ? 'y' : 'ies'}
               </span>
             )}
           </div>
@@ -635,6 +680,7 @@ export default function PublicEventPage() {
                   closed={event.status === 'finished'}
                   myReg={myRegsByCategory[cat.id]}
                   onViewDetails={(c) => setSelectedCategoryId(c.id)}
+                  linkBase={linkBase}
                 />
               ))}
             </div>
@@ -762,9 +808,14 @@ export default function PublicEventPage() {
         )}
       </main>
 
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-ink-100 bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] lg:hidden">
-        <a href="#divisions" className="block rounded-full bg-brand-600 px-5 py-2.5 text-center text-sm font-bold text-white shadow-sm transition hover:bg-brand-700">
-          {event.status === 'finished' ? 'View divisions' : 'Register now'}
+      <div
+        aria-hidden={categoriesInView}
+        className={`fixed inset-x-0 bottom-0 z-10 border-t border-ink-100 bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none lg:hidden ${
+          categoriesInView ? 'pointer-events-none translate-y-full' : ''
+        }`}
+      >
+        <a href="#divisions" tabIndex={categoriesInView ? -1 : undefined} className="block rounded-full bg-brand-600 px-5 py-2.5 text-center text-sm font-bold text-white shadow-sm transition hover:bg-brand-700">
+          {event.status === 'finished' ? 'View categories' : 'Register now'}
         </a>
       </div>
 

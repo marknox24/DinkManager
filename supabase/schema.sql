@@ -561,6 +561,16 @@ alter table categories add column if not exists playoff_third_place boolean not 
 -- Double Elimination: play a deciding reset match when the losers-bracket
 -- champion wins the Grand Final (see src/utils/doubleElimination.js).
 alter table categories add column if not exists elim_grand_final_reset boolean not null default true;
+-- Double Elimination bracket style: 'classic', or 'split' (Round 1 places
+-- teams into an Upper bracket for the title and a Lower bracket for its own
+-- prize, named by elim_lower_prize). See supabase/add_de_split.sql.
+alter table categories add column if not exists elim_style text not null default 'classic';
+alter table categories drop constraint if exists categories_elim_style_check;
+alter table categories add constraint categories_elim_style_check check (elim_style in ('classic', 'split'));
+alter table categories add column if not exists elim_lower_prize text;
+alter table categories drop constraint if exists categories_elim_lower_prize_length;
+alter table categories add constraint categories_elim_lower_prize_length
+  check (elim_lower_prize is null or char_length(elim_lower_prize) <= 40);
 -- Semifinal matchups, used by any ladder that has a semifinal round:
 -- 'crossover' (pool pairs as above, or bracket order when the semifinals
 -- follow an earlier knockout round) or 'points' (the four semifinalists, the
@@ -784,7 +794,10 @@ alter table matches add column if not exists elim_round integer;
 alter table matches add column if not exists elim_meta jsonb;
 alter table matches drop constraint if exists matches_elim_side_check;
 alter table matches add constraint matches_elim_side_check
-  check (elim_side is null or elim_side in ('winners', 'winners_final', 'losers', 'losers_final', 'grand_final', 'grand_final_reset'));
+  check (elim_side is null or elim_side in (
+    'winners', 'winners_final', 'losers', 'losers_final', 'grand_final', 'grand_final_reset',
+    'placement', 'upper', 'upper_final', 'upper_third', 'lower', 'lower_final'
+  ));
 alter table matches alter column score_a drop not null;
 alter table matches alter column score_b drop not null;
 
@@ -6759,8 +6772,31 @@ $$;
 revoke all on function clear_partner_draw(uuid) from public, anon;
 grant execute on function clear_partner_draw(uuid) to authenticated;
 
+-- SKILL LEVELS (see add_partner_levels.sql): levels inside a random partner
+-- category and the "can't be partners" rules between them.
+-- [{"name": "Beginner", "note": "New to tournaments"}, ...], lowest first.
+-- Null = no levels.
+alter table categories add column if not exists partner_levels jsonb;
+alter table categories drop constraint if exists categories_partner_levels_check;
+alter table categories add constraint categories_partner_levels_check
+  check (partner_levels is null or jsonb_typeof(partner_levels) = 'array');
+
+-- [["Novice", "Novice"], ["Beginner", "Intermediate"], ...]: level
+-- combinations that can't be partners.
+alter table categories add column if not exists partner_blocked jsonb;
+alter table categories drop constraint if exists categories_partner_blocked_check;
+alter table categories add constraint categories_partner_blocked_check
+  check (partner_blocked is null or jsonb_typeof(partner_blocked) = 'array');
+
+-- The level the player picked (or the organizer moved them to).
+alter table registrations add column if not exists player_level text;
+alter table registrations drop constraint if exists registrations_player_level_length;
+alter table registrations add constraint registrations_player_level_length
+  check (player_level is null or char_length(player_level) <= 60);
+
 -- The revealed pairs, for the public event page and the TV screen. Only
--- once the organizer has revealed the draw; names, club and rating only.
+-- once the organizer has revealed the draw; names, club, rating and level only.
+drop function if exists public_partner_draw(uuid, uuid);
 create or replace function public_partner_draw(p_event_id uuid, p_category_id uuid default null)
 returns table (
   category_id uuid,
@@ -6773,7 +6809,9 @@ returns table (
   b_id uuid,
   b_name text,
   b_club text,
-  b_rating numeric
+  b_rating numeric,
+  a_level text,
+  b_level text
 )
 language sql
 security definer
@@ -6782,7 +6820,8 @@ stable
 as $$
   select c.id, a.partner_order, c.partner_drawn_at,
          a.id, a.player_name, a.club_name, a.player_rating,
-         b.id, b.player_name, b.club_name, b.player_rating
+         b.id, b.player_name, b.club_name, b.player_rating,
+         a.player_level, b.player_level
   from categories c
   join events e on e.id = c.event_id
   join registrations a on a.category_id = c.id and a.partner_order is not null
@@ -6813,7 +6852,8 @@ returns table (
   status text,
   created_at timestamptz,
   refunded_at timestamptz,
-  partner_name text
+  partner_name text,
+  player_level text
 )
 language sql
 security definer
@@ -6821,7 +6861,8 @@ set search_path = public
 stable
 as $$
   select r.id, r.player_name, r.player2_name, c.name, e.name, e.slug, r.status, r.created_at, r.refunded_at,
-         case when c.partner_drawn_at is not null then p.player_name end
+         case when c.partner_drawn_at is not null then p.player_name end,
+         r.player_level
   from registrations r
   join events e on e.id = r.event_id
   left join categories c on c.id = r.category_id

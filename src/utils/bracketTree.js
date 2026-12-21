@@ -739,7 +739,14 @@ export function buildBracketTreesForCategory(category, matches, teams = []) {
   if (isDoubleElimination(category.format)) {
     const letters = [...new Set(categoryMatches.map((m) => m.bracket_letter))].sort();
     const trees = letters
-      .map((letter) => buildDoubleEliminationTree(letter, categoryMatches.filter((m) => m.bracket_letter === letter), categoryTeams.filter((t) => t.bracket_letter === letter)))
+      .map((letter) =>
+        buildDoubleEliminationTree(
+          letter,
+          categoryMatches.filter((m) => m.bracket_letter === letter),
+          categoryTeams.filter((t) => t.bracket_letter === letter),
+          { lowerPrize: category.elim_lower_prize }
+        )
+      )
       .filter(Boolean);
     return { applicable: true, trees, entrants: [] };
   }

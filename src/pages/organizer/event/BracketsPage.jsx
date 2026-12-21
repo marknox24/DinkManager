@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeftRight, ArrowRightLeft, CheckCircle2, ChevronDown, Crown, Download, GitBranch, History, ListChecks, ListOrdered, Radio, RefreshCw, Scale, Settings2, Shuffle, Timer, Undo2, UserMinus, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, ArrowRight, ArrowRightLeft, CheckCircle2, ChevronDown, Crown, Download, GitBranch, History, ListChecks, ListOrdered, Radio, RefreshCw, Scale, Settings2, Shuffle, Timer, Undo2, UserMinus, UserPlus, X } from 'lucide-react';
 import { listCategories, listRegistrations } from '../../../data/eventsApi';
 import {
   deleteBracketsForCategory,
@@ -1442,6 +1442,15 @@ export default function BracketsPage() {
                         )}
                       </>
                     )}
+                    {balance?.ready && (
+                      // The obvious next step once the draw is done.
+                      <Link
+                        to={`/events/${eventId}/matchlist`}
+                        className="press-scale flex items-center gap-1 rounded-full bg-brand-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-brand-700"
+                      >
+                        Next: Match List <ArrowRight size={12} />
+                      </Link>
+                    )}
                   </div>
                 </div>
 
@@ -1511,6 +1520,8 @@ export default function BracketsPage() {
 
                 {canMove && (
                   <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 pt-4">
+                    {/* Balancing needs two or more brackets to move teams between. */}
+                    {brackets.length > 1 && (
                     <button
                       onClick={() => (blockIfLocked() || blockIfOffline() ? null : setBalanceOpen(true))}
                       disabled={!poolsWithTeams}
@@ -1518,6 +1529,7 @@ export default function BracketsPage() {
                     >
                       <Scale size={12} /> Balance Brackets
                     </button>
+                    )}
                     <button
                       onClick={handleRedrawClick}
                       className="flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3.5 py-1.5 text-xs font-bold text-ink-600 transition hover:bg-ink-100"

@@ -25,10 +25,10 @@ function rng(seed) {
 
 // Plays a whole bracket: inserts whatever is ready, finishes one open match
 // with `pickWinner`, repeats. Mirrors advanceKnockoutBracket's loop.
-function playOut(n, { reset = true, pickWinner, teams: teamRows } = {}) {
+function playOut(n, { reset = true, style, thirdPlace, pickWinner, teams: teamRows } = {}) {
   const ids = Array.from({ length: n }, (_, i) => `t${i + 1}`);
   const teams = teamRows || ids.map((id) => ({ id }));
-  const { meta, ready } = planRound1(ids, { reset });
+  const { meta, ready } = planRound1(ids, { reset, style, thirdPlace });
   const rows = [];
   let created = 0;
   const insert = (list) => {
@@ -235,8 +235,8 @@ test('generation plans every bracket with seeds and byes', () => {
 });
 
 test('labels', () => {
-  assert.equal(doubleEliminationLabel({ elim_side: 'winners', elim_round: 2 }), 'Winners Round 2');
-  assert.equal(doubleEliminationLabel({ elim_side: 'losers_final', elim_round: 6 }), 'Losers Final');
+  assert.equal(doubleEliminationLabel({ elim_side: 'winners', elim_round: 2 }), 'Upper Round 2');
+  assert.equal(doubleEliminationLabel({ elim_side: 'losers_final', elim_round: 6 }), 'Lower Final');
   assert.equal(doubleEliminationLabel({ elim_side: 'grand_final_reset', elim_round: 2 }), 'Grand Final 2');
   assert.equal(doubleEliminationLabel({ round_number: 3 }), null);
 });
@@ -249,11 +249,11 @@ test('tree: placeholders name the match they come from, byes show their team', (
   assert.equal(tree.kind, 'double');
   assert.deepEqual(
     tree.rounds.map((r) => r.label),
-    ['Winners Round 1', 'Winners Round 2', 'Winners Final']
+    ['Upper Round 1', 'Upper Round 2', 'Upper Final']
   );
   assert.deepEqual(
     tree.losers.map((r) => r.label),
-    ['Losers Round 1', 'Losers Round 2', 'Losers Round 3', 'Losers Final']
+    ['Lower Round 1', 'Lower Round 2', 'Lower Round 3', 'Lower Final']
   );
   const r1 = tree.rounds[0].matches;
   assert.equal(r1[0].isBareBye, true);
@@ -277,4 +277,92 @@ test('rows inserted together always share the same keys (walkover next to a norm
   assert.equal(rows[0].result_type, 'played');
   assert.equal(rows[0].winner_team_id, null);
   assert.equal(rows[1].result_type, 'forfeit');
+});
+
+// ---- Split after Round 1 ----
+
+test('split: match counts = placement matches + teams - 2, plus the 3rd place match', () => {
+  for (const n of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 20, 24, 32]) {
+    const placement = Math.floor(n / 2);
+    const upper = n - placement; // placement winners (+ the bye)
+    const lower = placement;
+    const expected = placement + (upper - 1) + (lower - 1);
+    assert.equal(expectedMatchCount(n, { style: 'split' }), expected, `${n} teams`);
+    assert.equal(expectedMatchCount(n, { style: 'split', thirdPlace: true }), expected + (upper >= 4 ? 1 : 0), `${n} teams + 3rd`);
+  }
+  assert.equal(expectedMatchCount(3, { style: 'split' }), 0);
+  // Classic unchanged.
+  assert.equal(expectedMatchCount(16, { reset: true }), 31);
+});
+
+test('split: the placement round is the only thing known up front, top seeds kept apart', () => {
+  const ids = Array.from({ length: 10 }, (_, i) => `t${i + 1}`);
+  const { meta, ready, byeSeeds } = planRound1(ids, { style: 'split' });
+  assert.equal(meta.style, 'split');
+  assert.deepEqual(byeSeeds, []);
+  assert.equal(ready.length, 5);
+  assert.ok(ready.every((r) => r.elim_side === 'placement' && r.round_number === 1 && r.elim_meta));
+  assert.deepEqual(
+    ready.map((r) => [r.team_a_id, r.team_b_id]),
+    [['t1', 't6'], ['t2', 't7'], ['t3', 't8'], ['t4', 't9'], ['t5', 't10']]
+  );
+  // Odd count: seed 1 sits out the placement round and starts in Upper.
+  const odd = planRound1(ids.slice(0, 9), { style: 'split' });
+  assert.deepEqual(odd.byeSeeds, [1]);
+  assert.deepEqual(
+    odd.ready.map((r) => [r.team_a_id, r.team_b_id]),
+    [['t2', 't6'], ['t3', 't7'], ['t4', 't8'], ['t5', 't9']]
+  );
+});
+
+test('split: plays through for every size, winners stay Upper, losers stay Lower, both champions', () => {
+  for (const n of [4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 24, 32]) {
+    for (const thirdPlace of [false, true]) {
+      const r = rng(n * 7 + (thirdPlace ? 1 : 0));
+      const { rows, result } = playOut(n, { style: 'split', thirdPlace, pickWinner: (m) => (r() < 0.5 ? m.team_a_id : m.team_b_id) });
+      assert.equal(rows.length, expectedMatchCount(n, { style: 'split', thirdPlace }), `${n} teams, 3rd ${thirdPlace}`);
+      const placement = rows.filter((m) => m.elim_side === 'placement');
+      const winners = new Set(placement.map((m) => m.winner_team_id));
+      if (n % 2) winners.add('t1');
+      const losers = new Set(placement.map((m) => (m.winner_team_id === m.team_a_id ? m.team_b_id : m.team_a_id)));
+      for (const m of rows) {
+        if (m.elim_side.startsWith('upper')) assert.ok(winners.has(m.team_a_id) && winners.has(m.team_b_id), `${m.match_code} mixes brackets`);
+        if (m.elim_side.startsWith('lower')) assert.ok(losers.has(m.team_a_id) && losers.has(m.team_b_id), `${m.match_code} mixes brackets`);
+      }
+      assert.ok(winners.has(result.champion), `${n}: champion from Upper`);
+      assert.ok(losers.has(result.lowerChampion), `${n}: lower champion from Lower`);
+      // Every match is fed only by earlier rounds.
+      const byCode = new Map(rows.map((m) => [m.match_code, m]));
+      assert.equal(byCode.size, rows.length);
+      for (const m of rows) assert.ok(m.round_number >= 1);
+    }
+  }
+});
+
+test('split: labels and the tree', () => {
+  assert.equal(doubleEliminationLabel({ elim_side: 'placement', elim_round: 1 }), 'Placement Round');
+  assert.equal(doubleEliminationLabel({ elim_side: 'upper', elim_round: 2 }), 'Upper Round 2');
+  assert.equal(doubleEliminationLabel({ elim_side: 'lower_final', elim_round: 3 }), 'Lower Final');
+  assert.equal(doubleEliminationLabel({ elim_side: 'upper_third', elim_round: 3 }), 'Upper 3rd Place');
+
+  const teams = Array.from({ length: 10 }, (_, i) => ({ id: `t${i + 1}`, player1_name: `Player ${i + 1}` }));
+  const { rows } = playOut(10, { style: 'split', thirdPlace: true, teams, pickWinner: (m) => m.team_a_id });
+  const tree = buildDoubleEliminationTree('A', rows, teams, { lowerPrize: 'Plate champion' });
+  assert.equal(tree.style, 'split');
+  assert.equal(tree.placement[0].matches.length, 5);
+  assert.equal(tree.placementResults.upper.length, 5);
+  assert.equal(tree.placementResults.lower.length, 5);
+  assert.ok(tree.champion);
+  assert.ok(tree.lowerChampion);
+  assert.equal(tree.lowerPrize, 'Plate champion');
+  assert.ok(tree.thirdPlace?.matchCode);
+  assert.equal(tree.rounds.at(-1).label, 'Upper Final');
+  assert.equal(tree.losers.at(-1).label, 'Lower Final');
+
+  // Before any result: no placement results yet, the default prize name.
+  const fresh = planRound1(teams.map((t) => t.id), { style: 'split' });
+  const early = buildDoubleEliminationTree('A', toInsertRows(fresh.ready, BRACKET), teams);
+  assert.equal(early.placementResults, null);
+  assert.equal(early.lowerPrize, 'Lower bracket champion');
+  assert.equal(early.champion, null);
 });

@@ -13,7 +13,7 @@ export default function QualificationPanel({ qualification = [], qualificationNo
       <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-brand-700">
         <ShieldCheck size={13} /> Qualification &amp; eligibility
       </h4>
-      <p className="mb-3 text-xs text-ink-500">Am I eligible to join this division? Check the requirements below before registering.</p>
+      <p className="mb-3 text-xs text-ink-500">Can I join this category? Check the requirements below before registering.</p>
       {qualification.length > 0 && (
         <ul className="mb-3 flex flex-col gap-1.5">
           {qualification.map((q, i) => (

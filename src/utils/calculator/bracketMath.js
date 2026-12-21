@@ -7,6 +7,7 @@
 import { nextPowerOfTwo, generateRoundRobinRounds, expectedRoundRobin } from '../scheduling.js';
 import { projectShape, stageLabel } from '../bracketTree.js';
 import { deriveLadder } from '../playoffLadder.js';
+import { SPLIT_MIN_TEAMS, buildStructure, expectedMatchCount } from '../doubleElimination.js';
 
 // Round Robin: every team plays every other team once (or twice, double
 // RR). `expectedRoundRobin` is the real product's own formula — reused
@@ -65,6 +66,55 @@ export function singleEliminationShape(teamCount, { thirdPlace = false } = {}) {
     // summed from rounds[], so there is no code path that could ever
     // double-count the final or the 3rd-place match.
     totalMatches: teamCount - 1 + (hasThirdPlace ? 1 : 0),
+  };
+}
+
+// Double Elimination: a winners bracket, a losers bracket and a Grand Final,
+// laid out by the real product's own buildStructure (imported, not re-derived),
+// so the match count, the byes and the play order here are exactly what the
+// app generates. Every team but the champion loses twice: 2n-2 matches, plus
+// the deciding "Grand Final 2" when the Grand Final reset is on. That last
+// match is only played when the losers-bracket champion wins the first Grand
+// Final, so with the reset on the total is the longest the category can run.
+//
+// Split after Round 1 (style 'split'): a placement round, then an Upper and a
+// Lower knockout that never cross. Needs 4 teams; the 3rd place match is the
+// Upper bracket's.
+export function doubleEliminationShape(teamCount, { reset = true, style = 'classic', thirdPlace = false } = {}) {
+  if (style === 'split') {
+    if (!Number.isInteger(teamCount) || teamCount < SPLIT_MIN_TEAMS) {
+      return { valid: false, error: `Split after Round 1 needs at least ${SPLIT_MIN_TEAMS} teams.`, totalMatches: 0, byeCount: 0, size: 0, hasReset: false };
+    }
+    const structure = buildStructure(teamCount, { style: 'split', thirdPlace });
+    const real = structure.nodes.filter((n) => n.real);
+    return {
+      valid: true,
+      error: null,
+      structure,
+      style: 'split',
+      size: teamCount,
+      byeCount: structure.nodes.filter((n) => n.aPresent !== n.bPresent).length,
+      hasReset: false,
+      totalMatches: expectedMatchCount(teamCount, { style: 'split', thirdPlace }),
+      realMatches: real.length,
+    };
+  }
+  if (!Number.isInteger(teamCount) || teamCount < 2) {
+    return { valid: false, error: 'Double Elimination needs at least 2 teams.', totalMatches: 0, byeCount: 0, size: 0, hasReset: false };
+  }
+  const structure = buildStructure(teamCount, { reset: Boolean(reset) });
+  const real = structure.nodes.filter((n) => n.real);
+  return {
+    valid: true,
+    error: null,
+    structure,
+    size: structure.size,
+    byeCount: structure.size - teamCount,
+    hasReset: Boolean(reset),
+    // From the formula, never from the node list, so the two can be checked
+    // against each other (see the tests).
+    totalMatches: expectedMatchCount(teamCount, { reset: Boolean(reset) }),
+    realMatches: real.length,
   };
 }
 

@@ -3,6 +3,7 @@ import { Search, Shuffle, Sparkles, Users } from 'lucide-react';
 import { listPublicPartnerDraw } from '../../data/eventsApi';
 import Select from '../ui/Select';
 import { findPartner, formatRating, pairRating, pairsFromPublicRows, revealDurationMs, revealState } from '../../utils/partnerDraw';
+import { levelsOf, playerLevel, toneFor } from '../../utils/partnerLevels';
 
 // Revealed partner pairs for one event (all random partner categories),
 // polled so a reveal the organizer starts shows up without a reload. Polls
@@ -50,7 +51,26 @@ function useRevealClock(drawnAt, count) {
   return now;
 }
 
-function PairCard({ pair, size = 'md', highlight = false, animate = false }) {
+// A player's skill level next to their name (only in categories with levels):
+// the level's colour dot plus its name, sized to the card.
+function LevelTag({ levels, player, size, highlight }) {
+  const name = playerLevel(player, levels);
+  if (!levels.length || !name) return null;
+  const tone = toneFor(levels, name);
+  const text = size === 'lg' ? 'text-sm' : size === 'tv' ? 'text-xs xl:text-sm' : 'text-[10px]';
+  return (
+    <span
+      className={`ml-1.5 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 align-middle font-bold ring-1 ${text} ${
+        highlight ? 'bg-white/15 text-white ring-white/30' : tone.chip
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+      {name}
+    </span>
+  );
+}
+
+function PairCard({ pair, size = 'md', highlight = false, animate = false, levels = [] }) {
   const avg = pairRating(pair);
   const big = size === 'lg';
   const tv = size === 'tv';
@@ -68,10 +88,14 @@ function PairCard({ pair, size = 'md', highlight = false, animate = false }) {
         {pair.order}
       </span>
       <div className={`min-w-0 flex-1 font-bold leading-tight ${big ? 'text-2xl sm:text-3xl' : tv ? 'text-base xl:text-xl' : 'text-sm'}`}>
-        <div className="truncate">{pair.a.player_name}</div>
+        <div className="truncate">
+          {pair.a.player_name}
+          <LevelTag levels={levels} player={pair.a} size={size} highlight={highlight} />
+        </div>
         <div className={`truncate ${big ? 'mt-1' : ''}`}>
           <span className={highlight ? 'text-white/70' : 'text-ink-300'}>&amp; </span>
           {pair.b.player_name}
+          <LevelTag levels={levels} player={pair.b} size={size} highlight={highlight} />
         </div>
       </div>
       {avg != null && (
@@ -86,7 +110,8 @@ function PairCard({ pair, size = 'md', highlight = false, animate = false }) {
 // The pair-by-pair reveal and the finished list for one category. Every
 // screen times it from the same drawn_at, so the TV and phones agree.
 // variant 'tv' is the big-screen layout (PreviewDisplayPage).
-export function PartnerReveal({ pairs, variant = 'page' }) {
+export function PartnerReveal({ pairs, variant = 'page', category = null }) {
+  const levels = useMemo(() => levelsOf(category), [category]);
   const drawnAt = pairs[0]?.drawnAt;
   const now = useRevealClock(drawnAt, pairs.length);
   const state = revealState(pairs.length, drawnAt, now);
@@ -103,7 +128,7 @@ export function PartnerReveal({ pairs, variant = 'page' }) {
           </span>
           {current ? (
             <div key={current.order} className="w-full">
-              <PairCard pair={current} size="lg" highlight animate />
+              <PairCard pair={current} size="lg" highlight animate levels={levels} />
               <p className="mt-3 text-sm font-semibold text-ink-500">
                 Pair {current.order} of {pairs.length}
               </p>
@@ -115,7 +140,7 @@ export function PartnerReveal({ pairs, variant = 'page' }) {
         {shown.length > 0 && (
           <div className={`grid flex-1 grid-cols-1 gap-2 ${tv ? 'sm:grid-cols-2' : 'sm:grid-cols-2'}`}>
             {[...shown].reverse().map((p) => (
-              <PairCard key={p.order} pair={p} size={tv ? 'tv' : 'md'} animate={p.order === current?.order} />
+              <PairCard key={p.order} pair={p} size={tv ? 'tv' : 'md'} animate={p.order === current?.order} levels={levels} />
             ))}
           </div>
         )}
@@ -126,7 +151,7 @@ export function PartnerReveal({ pairs, variant = 'page' }) {
   return (
     <div className={`grid grid-cols-1 gap-2 ${tv ? 'sm:grid-cols-2 xl:grid-cols-3' : 'sm:grid-cols-2'}`}>
       {pairs.map((p) => (
-        <PairCard key={p.order} pair={p} size={tv ? 'tv' : 'md'} />
+        <PairCard key={p.order} pair={p} size={tv ? 'tv' : 'md'} levels={levels} />
       ))}
     </div>
   );
@@ -153,7 +178,7 @@ export default function PartnerRevealView({ event, categories }) {
   return (
     <div className="flex flex-col gap-4">
       {randomCats.length > 1 && (
-        <Select value={catId ?? ''} onChange={(e) => setCatId(e.target.value)} wrapperClassName="w-full sm:w-72" className="h-10 w-full rounded-xl border border-ink-200 bg-white pl-3 text-sm font-semibold text-ink-800" aria-label="Level">
+        <Select value={catId ?? ''} onChange={(e) => setCatId(e.target.value)} wrapperClassName="w-full sm:w-72" className="h-10 w-full rounded-xl border border-ink-200 bg-white pl-3 text-sm font-semibold text-ink-800" aria-label="Category">
           {randomCats.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -193,6 +218,7 @@ export default function PartnerRevealView({ event, categories }) {
                     <p className="text-sm">
                       <span className="font-bold">{h.me.player_name}</span>, you’re paired with{' '}
                       <span className="font-extrabold">{h.partner.player_name}</span>
+                      {playerLevel(h.partner, levelsOf(activeCat)) ? ` · ${playerLevel(h.partner, levelsOf(activeCat))}` : ''}
                       {h.partner.player_rating != null ? ` (${formatRating(h.partner.player_rating)})` : ''} · Pair {h.pair.order}
                     </p>
                   </div>
@@ -201,7 +227,7 @@ export default function PartnerRevealView({ event, categories }) {
             ) : (
               <p className="text-xs text-ink-500">{done ? 'No player by that name in this level.' : 'Not revealed yet — keep watching.'}</p>
             ))}
-          <PartnerReveal pairs={catPairs} />
+          <PartnerReveal pairs={catPairs} category={activeCat} />
         </>
       )}
     </div>

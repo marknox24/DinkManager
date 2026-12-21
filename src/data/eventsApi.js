@@ -483,6 +483,28 @@ export async function getRegistrationStatus(registrationId) {
   return data?.[0] || null;
 }
 
+// Skill levels in a random partner category: how many players are on a level
+// (any status), and moving all of them to another level (a rename, or a
+// removed level). Names compare case-insensitively, like partnerLevels.js.
+export async function countPlayersAtLevel(categoryId, level) {
+  const { count, error } = await supabase
+    .from('registrations')
+    .select('id', { count: 'exact', head: true })
+    .eq('category_id', categoryId)
+    .ilike('player_level', level.replace(/[\\%_]/g, (c) => `\\${c}`));
+  if (error) throw error;
+  return count || 0;
+}
+
+export async function movePlayersToLevel(categoryId, fromLevel, toLevel) {
+  const { error } = await supabase
+    .from('registrations')
+    .update({ player_level: toLevel })
+    .eq('category_id', categoryId)
+    .ilike('player_level', fromLevel.replace(/[\\%_]/g, (c) => `\\${c}`));
+  if (error) throw error;
+}
+
 export async function updateRegistration(registrationId, patch) {
   const { data, error } = await supabase.from('registrations').update(patch).eq('id', registrationId).select('*, categories(name)').single();
   if (error) throw error;

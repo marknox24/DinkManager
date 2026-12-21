@@ -590,7 +590,7 @@ export default function SettingsPage() {
                           <div>
                             <h2 className="font-display text-base font-bold text-ink-900">Show registered players</h2>
                             <p className="text-xs text-ink-500">
-                              List players and teams on the public event page. Turn off to keep names private; division slot counts still show.
+                              List players and teams on the public event page. Turn off to keep names private; category spot counts still show.
                             </p>
                           </div>
                         </div>

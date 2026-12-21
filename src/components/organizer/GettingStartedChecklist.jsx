@@ -13,7 +13,7 @@ const STEPS = [
     key: 'hasCategory',
     icon: Trophy,
     title: 'Set up categories',
-    description: 'Add singles/doubles divisions and the registration form.',
+    description: 'Add singles/doubles categories and the registration form.',
     cta: 'Add categories',
     path: (eventId) => `/events/${eventId}/edit`,
   },
