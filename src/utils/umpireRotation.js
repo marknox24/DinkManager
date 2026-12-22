@@ -10,10 +10,15 @@ export function officiatedGame(match) {
 }
 
 // The offline stand-in for event_umpire_workload(), from cached matches.
-export function workloadFromMatches(matches) {
+// `umpires` (optional): the pool, so a reset count (games_reset_at) only
+// counts games finished after the reset, as the database does.
+export function workloadFromMatches(matches, umpires = []) {
+  const resetAt = new Map((umpires || []).filter((u) => u.games_reset_at).map((u) => [u.name, timeOf(u.games_reset_at)]));
   const byName = new Map();
   for (const match of matches) {
     if (!officiatedGame(match)) continue;
+    const reset = resetAt.get(match.umpire_name);
+    if (reset !== undefined && !(match.finished_at && timeOf(match.finished_at) > reset)) continue;
     const row = byName.get(match.umpire_name) || { umpire_name: match.umpire_name, completed_count: 0, last_finished_at: null };
     row.completed_count += 1;
     if (match.finished_at && (!row.last_finished_at || timeOf(match.finished_at) > timeOf(row.last_finished_at))) {

@@ -108,5 +108,6 @@ export async function getCachedLiveMatchesForEvent(eventId) {
 // Counted from whatever this device has cached, including results it saved
 // offline, so it can lag behind another organizer's games.
 export async function getCachedUmpireWorkload(eventId) {
-  return workloadFromMatches(await getAllByIndex('matches', 'by_event', eventId));
+  const [matches, umpires] = await Promise.all([getAllByIndex('matches', 'by_event', eventId), getAllByIndex('umpires', 'by_event', eventId)]);
+  return workloadFromMatches(matches, umpires);
 }

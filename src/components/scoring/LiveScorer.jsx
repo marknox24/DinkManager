@@ -168,7 +168,7 @@ function StackConfirm({ setup, state, pending, onCancel, onConfirm }) {
 // serving team's POINT on its side, the score call and court in the middle,
 // FAULT and the umpire's tools underneath. Every tap is spoken through the
 // device's speaker (or a paired Bluetooth speaker).
-export default function LiveScorer({ title, setup, state, stats, actions, onUndo, onExit, gameOverActions, statusSlot = null, extraTool = null }) {
+export default function LiveScorer({ title, setup, state, stats, actions, onUndo, onExit, gameOverActions, statusSlot = null, extraTool = null, keepAwake = true }) {
   const [showStats, setShowStats] = useState(false);
   const [forcePortrait, setForcePortrait] = useState(false);
   const [timeoutClosedAt, setTimeoutClosedAt] = useState(null);
@@ -177,7 +177,8 @@ export default function LiveScorer({ title, setup, state, stats, actions, onUndo
   const [pendingStack, setPendingStack] = useState(null); // { team, right }
   const portrait = usePortrait();
   const { muted, setMuted, announce } = useAnnouncer();
-  useWakeLock(!state.gameOver);
+  // keepAwake: the umpire phone's "Keep screen on while scoring" setting.
+  useWakeLock(keepAwake && !state.gameOver);
 
   // Speak after every new event; a smaller count means Undo, so say the
   // restored score as a correction.

@@ -1,18 +1,21 @@
 import { useState } from 'react';
-import { Activity, Flag, Pause, Play, Smartphone, Square, WifiOff, X } from 'lucide-react';
+import { Activity, BellRing, ChevronRight, Flag, Pause, Play, Smartphone, Square, WifiOff, X } from 'lucide-react';
 import { hasLiveScore } from '../scoring/useLiveScore';
-import { formatClock, liveScoreLabel, phoneSignal } from '../../utils/umpirePhone';
+import { alertStatusLine, formatClock, liveScoreLabel, phoneSignal } from '../../utils/umpirePhone';
 import { useUmpireDesk } from '../../hooks/useUmpireDesk';
 import { liveElapsedSeconds, teamLabel } from '../../utils/match';
 import { formatElapsed } from '../../utils/format';
 import { matchLevelLabel } from '../../data/playoffApi';
 import TransferBadge from './TransferBadge';
 import FinishMatchModal from './FinishMatchModal';
+import PhoneMatchModal from './PhoneMatchModal';
+
+const shortTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 // Shared live-match card — used on both the Brackets page and the Match List
 // page so pause/resume/cancel/finish behavior only lives in one place. Kept
 // compact so 3-4 fit per row without pushing the schedule far down the page.
-export default function LiveMatchCard({ match, now, categoryName, onTogglePause, onCancel, onFinish, onForfeit, onScoreLive }) {
+export default function LiveMatchCard({ match, now, categoryName, onTogglePause, onCancel, onFinish, onForfeit, onScoreLive, onPhoneChanged }) {
   // Finish opens a full score window (FinishMatchModal): each team's name
   // in large type with its own score box, instead of two tiny boxes here.
   const [isFinishing, setIsFinishing] = useState(false);
@@ -30,6 +33,10 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
   const phone = phoneScored ? phones.find((p) => p.match_id === match.id) : null;
   const signal = phoneSignal(phone?.last_seen_at, now, skewMs);
   const gameOver = Boolean(match.live_score?.over);
+  // The server's alert to the phone: sent / seen / reminding (until scoring starts).
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const alertLine = phoneScored && !phoneLabel ? alertStatusLine(phone?.alert ?? null, phone?.devices ?? 0, { formatTime: shortTime }) : null;
+  const alertTone = { ok: 'bg-emerald-50 text-emerald-700', warn: 'bg-amber-50 text-amber-800', muted: 'bg-ink-50 text-ink-600' };
 
   const handleSave = async (sA, sB) => {
     await onFinish(match, sA, sB);
@@ -87,18 +94,27 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
       </div>
 
       {phoneScored && (
-        <div className="mt-1.5 flex items-center justify-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700" title="Scored on the umpire's phone">
-          <Smartphone size={11} className="shrink-0" />
+        <button
+          type="button"
+          onClick={() => setPhoneOpen(true)}
+          className={`mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] ${
+            phoneLabel ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : `${alertTone[alertLine.tone]} hover:brightness-95`
+          }`}
+          title="The umpire's phone: alerts, resend, change umpire, take back"
+        >
+          {phoneLabel ? <Smartphone size={11} className="shrink-0" /> : <BellRing size={11} className="shrink-0" />}
           {phoneLabel ? (
             <span className="truncate tabular-nums">
               {phoneLabel}
               {match.live_score?.over ? ' · signing' : ''}
             </span>
           ) : (
-            <span className="truncate">Sent — waiting for umpire</span>
+            <span className="truncate">{alertLine.text}</span>
           )}
-        </div>
+          <ChevronRight size={11} className="-mr-0.5 shrink-0 opacity-60" />
+        </button>
       )}
+      {phoneOpen && <PhoneMatchModal match={match} onClose={() => setPhoneOpen(false)} onChanged={onPhoneChanged} />}
       {phoneScored && signal.quiet && (
         <div
           role="status"

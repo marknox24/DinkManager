@@ -114,3 +114,28 @@ test('gamesLabel', () => {
   assert.equal(gamesLabel(1), '1 game');
   assert.equal(gamesLabel(4), '4 games');
 });
+
+test('workloadFromMatches counts only games finished after an umpire\'s reset', () => {
+  const game = (umpire_name, finished_at) => ({ status: 'completed', result_type: 'played', umpire_name, finished_at });
+  const matches = [
+    game('Ana', '2026-12-14T01:00:00Z'),
+    game('Ana', '2026-12-14T03:00:00Z'),
+    game('Ana', '2026-12-14T02:00:00+00:00'), // exactly at the reset: before it
+    game('Ana', null), // no finish time: treated as before the reset
+    game('Ben', '2026-12-14T01:00:00Z'),
+  ];
+  const umpires = [
+    { name: 'Ana', games_reset_at: '2026-12-14T02:00:00Z' },
+    { name: 'Ben', games_reset_at: null },
+  ];
+  const byName = Object.fromEntries(workloadFromMatches(matches, umpires).map((w) => [w.umpire_name, w]));
+  assert.equal(byName.Ana.completed_count, 1);
+  assert.equal(byName.Ana.last_finished_at, '2026-12-14T03:00:00Z');
+  assert.equal(byName.Ben.completed_count, 1);
+});
+
+test('workloadFromMatches drops an umpire whose games were all before the reset', () => {
+  const matches = [{ status: 'completed', result_type: 'played', umpire_name: 'Ana', finished_at: '2026-12-14T01:00:00Z' }];
+  assert.deepEqual(workloadFromMatches(matches, [{ name: 'Ana', games_reset_at: '2026-12-14T02:00:00Z' }]), []);
+  assert.equal(workloadFromMatches(matches).length, 1);
+});

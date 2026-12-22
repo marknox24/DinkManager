@@ -782,6 +782,14 @@ export async function getUmpireWorkload(eventId) {
   return data;
 }
 
+// Start the game count again for these umpires (null = the whole pool).
+// Matches are untouched; only games finished from now on count.
+export async function resetUmpireGames(eventId, umpireIds = null) {
+  const { data, error } = await supabase.rpc('reset_umpire_games', { p_event_id: eventId, p_umpire_ids: umpireIds });
+  if (error) throw error;
+  return data || [];
+}
+
 // ---------------------------------------------------------------------------
 // ACTIVITY LOG
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { umpireBracketsToAdvance, isOfflineError, liveScoreLabel, liveSnapshot, medicalMinutesFor, mergeHelpRequests, phoneSignal, onDeckKey, onDeckTitle, snapshotKey, submitOutcome, unseenOnDeck, winnerSigners, resultHeadline } from './umpirePhone.js';
+import { umpireBracketsToAdvance, isOfflineError, liveScoreLabel, liveSnapshot, medicalMinutesFor, mergeHelpRequests, phoneSignal, onDeckKey, resultHeadline, onDeckTitle, snapshotKey, submitOutcome, unseenOnDeck, winnerSigners } from './umpirePhone.js';
 import { replay } from './liveScoring.js';
 
 const setup = {
@@ -72,6 +72,78 @@ test('alertsState', async () => {
   assert.equal(alertsState({ ...base, permission: 'denied' }), 'blocked');
   assert.equal(alertsState({ ...base, permission: 'granted', subscribed: true }), 'on');
   assert.equal(alertsState({ ...base, permission: 'granted', subscribed: false }), 'off');
+  // Not set up on the server: nothing to turn on, even on an iPhone.
+  assert.equal(alertsState({ ...base, ios: true, serverReady: false }), 'unavailable');
+});
+
+test('deviceLabel names the phone and browser', async () => {
+  const { deviceLabel } = await import('./umpirePhone.js');
+  const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+  const samsung = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0 Mobile Safari/537.36';
+  const ipadOs = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
+  const edge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0';
+  assert.equal(deviceLabel(android), 'Android · Chrome');
+  assert.equal(deviceLabel(iphone, { standalone: true }), 'iPhone · Home Screen app');
+  assert.equal(deviceLabel(iphone), 'iPhone · Safari');
+  assert.equal(deviceLabel(samsung), 'Android · Samsung Internet');
+  assert.equal(deviceLabel(ipadOs, { maxTouchPoints: 5 }), 'iPad · Safari');
+  assert.equal(deviceLabel(ipadOs), 'Mac · Safari');
+  assert.equal(deviceLabel(edge), 'Windows · Edge');
+  assert.equal(deviceLabel(''), 'Device · Browser');
+});
+
+test('matchGoneNotice explains why a notified match is gone', async () => {
+  const { matchGoneNotice } = await import('./umpirePhone.js');
+  assert.match(matchGoneNotice('reassigned'), /another umpire/);
+  assert.match(matchGoneNotice('completed'), /already finished/);
+  assert.match(matchGoneNotice('cancelled'), /took that match back/);
+  assert.match(matchGoneNotice('unknown'), /isn't on this phone/);
+});
+
+test('showNewMatchScreen: only before the match is opened or scored', async () => {
+  const { showNewMatchScreen } = await import('./umpirePhone.js');
+  const m = { id: 'm1', umpire_stage: 'sent', alert: null };
+  assert.equal(showNewMatchScreen(null), false);
+  assert.equal(showNewMatchScreen(m, { openedIds: new Set() }), true);
+  assert.equal(showNewMatchScreen(m, { openedIds: new Set(['m1']) }), false);
+  assert.equal(showNewMatchScreen(m, { openedIds: new Set(), hasScore: true }), false);
+  assert.equal(showNewMatchScreen({ ...m, umpire_stage: 'scoring' }, { openedIds: new Set() }), false);
+  // Opened on another phone of the same umpire.
+  assert.equal(showNewMatchScreen({ ...m, alert: { opened_at: '2026-12-15T01:00:00Z' } }, { openedIds: new Set() }), false);
+  // Remembered per alert: the same match sent again later is new.
+  const sentAgain = { ...m, alert: { id: 'al2' } };
+  assert.equal(showNewMatchScreen(sentAgain, { openedIds: new Set(['a:al1']) }), true);
+  assert.equal(showNewMatchScreen(sentAgain, { openedIds: new Set(['a:al2']) }), false);
+  // Acknowledged but not opened yet: still the new-match screen.
+  assert.equal(showNewMatchScreen({ ...m, alert: { acknowledged_at: '2026-12-15T01:00:00Z' } }, { openedIds: new Set() }), true);
+});
+
+test('addOpened keeps the newest matches, no repeats', async () => {
+  const { addOpened, OPENED_KEEP } = await import('./umpirePhone.js');
+  assert.deepEqual(addOpened(null, 'a'), ['a']);
+  assert.deepEqual(addOpened(['a', 'b'], 'b'), ['b', 'a']);
+  const many = Array.from({ length: OPENED_KEEP }, (_, i) => `m${i}`);
+  const next = addOpened(many, 'new');
+  assert.equal(next.length, OPENED_KEEP);
+  assert.equal(next[0], 'new');
+  assert.equal(next.includes(`m${OPENED_KEEP - 1}`), false);
+});
+
+test('alertStatusLine for the court card', async () => {
+  const { alertStatusLine } = await import('./umpirePhone.js');
+  const t = (iso) => iso.slice(11, 16);
+  const base = { delivered_count: 2, last_result: 'sent', reminding: true, acknowledged_at: null, opened_at: null, stopped_at: null };
+  assert.deepEqual(alertStatusLine(null, 0), { tone: 'muted', text: 'Sent · no alert device' });
+  assert.deepEqual(alertStatusLine(base, 1, { formatTime: t }), { tone: 'warn', text: 'Alerted 2× · not seen' });
+  assert.deepEqual(alertStatusLine({ ...base, reminding: false }, 1), { tone: 'warn', text: 'Alerted 2× · not seen · reminders over' });
+  assert.deepEqual(alertStatusLine({ ...base, reminding: false, stopped_at: 'x' }, 1), { tone: 'warn', text: 'Alerted 2× · not seen · reminders stopped' });
+  assert.deepEqual(alertStatusLine({ ...base, acknowledged_at: '2026-12-15T10:42:00Z', ack_via: 'screen' }, 1, { formatTime: t }), { tone: 'ok', text: 'Seen 10:42' });
+  assert.deepEqual(alertStatusLine({ ...base, acknowledged_at: '2026-12-15T10:42:00Z', ack_via: 'button' }, 1, { formatTime: t }), { tone: 'ok', text: 'Acknowledged 10:42' });
+  assert.deepEqual(alertStatusLine({ ...base, acknowledged_at: '2026-12-15T10:42:00Z', opened_at: '2026-12-15T10:43:00Z' }, 1, { formatTime: t }), { tone: 'ok', text: 'Opened 10:43' });
+  assert.deepEqual(alertStatusLine({ ...base, delivered_count: 0, last_result: 'no_devices' }, 0), { tone: 'muted', text: 'Not seen · no alert device' });
+  assert.deepEqual(alertStatusLine({ ...base, delivered_count: 0, last_result: 'failed' }, 1), { tone: 'warn', text: 'Alert not delivered · not seen' });
+  assert.deepEqual(alertStatusLine({ ...base, delivered_count: 0, last_result: 'sending' }, 1), { tone: 'muted', text: 'Alerting…' });
 });
 
 test('base64UrlToBytes', async () => {

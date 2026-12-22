@@ -13,7 +13,7 @@ import {
   resetCategoryMatchlist,
   sendMatchToUmpire,
 } from '../../../data/bracketsApi';
-import { listUmpirePhones, notifyUmpire } from '../../../data/umpirePhoneApi';
+import { listUmpirePhones } from '../../../data/umpirePhoneApi';
 import { useUmpireBreaks } from '../../../hooks/useUmpireBreaks';
 import { useUmpireResultAdvance } from '../../../hooks/useUmpireResultAdvance';
 import { newUmpireResults } from '../../../utils/umpirePhone';
@@ -381,7 +381,7 @@ export default function MatchListPage() {
     // only the open category's, so a result in another category (most of
     // them, with many courts running) doesn't reload those.
     onChange: (rows, changed) => {
-      setUmpireWorkload(workloadFromMatches(rows));
+      setUmpireWorkload(workloadFromMatches(rows, umpires));
       announceUmpireResults(rows);
       const loads = [];
       if (changed.live) loads.push(loadLiveMatches());
@@ -790,9 +790,9 @@ export default function MatchListPage() {
     if (toPhone) {
       if (blockIfOffline()) return;
       await sendMatchToUmpire(match.id, { court, umpire_id });
+      // The server alerts the umpire's phone itself (and reminds them until
+      // they answer), even if no organizer screen stays open.
       pushToast(`Sent to ${umpire_name}'s phone`, 'success');
-      // A phone notification too, for an umpire who's in another app.
-      notifyUmpire(match.id);
       setStartingMatch(null);
       await Promise.all([reloadCategoryData(), loadLiveMatches()]);
       return;
@@ -1050,6 +1050,7 @@ export default function MatchListPage() {
               onFinish={handleFinishLive}
               onForfeit={setForfeitingMatch}
               onScoreLive={setScoringLiveMatch}
+              onPhoneChanged={() => Promise.all([reloadCategoryData({ silent: true }), loadLiveMatches(), loadUmpireWorkload()])}
             />
           )}
         />

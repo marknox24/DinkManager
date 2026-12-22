@@ -87,9 +87,15 @@ self.addEventListener('message', (event) => {
 });
 self.addEventListener('activate', () => self.clients.claim());
 
-// Umpire phones: "New match · Court 3" when the organizer sends a match
-// (see api/notify-umpire.js). Tapping it brings the umpire page back, or
-// opens it when it was closed.
+// ---- umpire phone alerts ----------------------------------------------------
+// The server sends them (umpire_alerts + the umpire-push edge function, see
+// supabase/add_umpire_alerts.sql): "NEW MATCH FOUND!", reminders until the
+// umpire answers, "You're up next" and test alerts. Each payload is
+// { kind, title, body, url, tag, alertId, ackCode?, matchId?, reminder }.
+// What a phone actually does with vibration, sound and "stay on screen" is
+// up to its operating system; iPhones ignore most of these options.
+const UMPIRE_PUSH_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/umpire-push`;
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -97,28 +103,87 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { title: 'DinkManager', body: event.data?.text() };
   }
+  const match = data.kind === 'match';
   event.waitUntil(
-    self.registration.showNotification(data.title || 'New match', {
+    self.registration.showNotification(data.title || 'NEW MATCH FOUND!', {
       body: data.body || 'Tap to open your next match.',
+      // Same tag for a match's reminders: the new one replaces the old one
+      // and buzzes again (renotify) instead of piling up.
       tag: data.tag,
-      renotify: true,
-      requireInteraction: true,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      vibrate: [200, 100, 200],
-      data: { url: data.url || '/' },
+      renotify: Boolean(data.tag),
+      requireInteraction: match,
+      icon: '/icons/umpire-alert-192.png',
+      badge: '/icons/badge-96.png',
+      vibrate: match ? [300, 100, 300, 100, 300] : [200, 100, 200],
+      timestamp: Date.now(),
+      // Android and computers show these as buttons; iPhones don't.
+      actions: match && data.ackCode
+        ? [
+            { action: 'ack', title: 'Acknowledge' },
+            { action: 'open', title: 'Open scoring' },
+          ]
+        : [],
+      data: { url: data.url || '/', kind: data.kind, alertId: data.alertId, ackCode: data.ackCode },
     })
   );
 });
 
+// Acknowledge straight from the notification: no app to open, no login (the
+// alert's own one-off code proves it came from this notification).
+async function acknowledgeFromNotification(data) {
+  try {
+    const res = await fetch(UMPIRE_PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ack: { alertId: data.alertId, code: data.ackCode } }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function openUmpirePage(url) {
+  const target = new URL(url || '/', self.location.origin).href;
+  const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const open = list.find((c) => c.url === target) || list.find((c) => new URL(c.url).pathname.startsWith('/u/'));
+  if (open) {
+    const focused = await open.focus();
+    return focused && focused.url !== target ? focused.navigate(target) : focused;
+  }
+  return self.clients.openWindow(target);
+}
+
 self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data || {};
   event.notification.close();
-  const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  if (event.action === 'ack' && data.alertId && data.ackCode) {
+    // Couldn't reach the server: open the page instead, which acknowledges it.
+    event.waitUntil(acknowledgeFromNotification(data).then((ok) => (ok ? undefined : openUmpirePage(data.url))));
+    return;
+  }
+  event.waitUntil(openUmpirePage(data.url));
+});
+
+// The browser renewed this phone's push subscription (or dropped it): sign
+// the new one up in place of the old one, so alerts keep arriving without
+// the umpire opening the page again.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const old = event.oldSubscription;
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      const open = list.find((c) => c.url === target) || list.find((c) => new URL(c.url).pathname.startsWith('/u/'));
-      if (open) return open.focus().then((c) => (c && c.url !== target ? c.navigate(target) : c));
-      return self.clients.openWindow(target);
-    })
+    (async () => {
+      try {
+        const key = old?.options?.applicationServerKey;
+        const next = event.newSubscription || (key ? await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }) : null);
+        if (!old?.endpoint || !next) return;
+        await fetch(UMPIRE_PUSH_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rotate: { oldEndpoint: old.endpoint, subscription: next.toJSON() } }),
+        });
+      } catch {
+        // The phone re-saves its subscription the next time the page opens.
+      }
+    })()
   );
 });

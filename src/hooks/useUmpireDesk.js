@@ -7,12 +7,15 @@ import { createContext, useContext } from 'react';
 export const UmpireDeskContext = createContext({
   requests: [],
   onDeck: [],
-  phones: [], // { match_id, umpire_id, last_seen_at } for phones scoring a live match
+  phones: [], // { match_id, umpire_id, last_seen_at, alert, devices } for phones scoring a live match
+  devices: [], // { umpire_id, count, last_ok_at, last_error_at, labels } umpires with match alerts on
   autoAssign: false,
+  reminderMinutes: 10,
   skewMs: 0,
   enabled: false,
   refresh: () => {},
   setAutoAssign: () => {},
+  setReminderMinutes: () => {},
 });
 
 export const useUmpireDesk = () => useContext(UmpireDeskContext);

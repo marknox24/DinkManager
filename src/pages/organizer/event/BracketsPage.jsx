@@ -1303,6 +1303,7 @@ export default function BracketsPage() {
                   onTogglePause={handleTogglePause}
                   onCancel={handleCancelMatch}
                   onFinish={handleFinishMatch}
+                  onPhoneChanged={() => Promise.all([loadLiveMatches(), loadCategoryMatches()])}
                 />
               ))}
             </div>

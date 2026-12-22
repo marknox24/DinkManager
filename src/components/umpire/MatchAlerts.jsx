@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BellRing, CheckCircle2, Loader2, Share, SquarePlus } from 'lucide-react';
-import { umpireSavePush } from '../../data/umpirePhoneApi';
-import { alertsState, base64UrlToBytes } from '../../utils/umpirePhone';
-
-const VAPID = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+import { BellRing, Loader2, Send, Share, SquarePlus } from 'lucide-react';
+import { fetchPushPublicKey, umpireForgetPush, umpireSavePush, umpireTestPush } from '../../data/umpirePhoneApi';
+import { alertsState, base64UrlToBytes, deviceLabel } from '../../utils/umpirePhone';
 
 const isIos = () =>
   !/Android/i.test(navigator.userAgent) && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
-const pushSupported = () => Boolean(VAPID) && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const browserCanPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const thisDevice = () => deviceLabel(navigator.userAgent, { standalone: isStandalone(), maxTouchPoints: navigator.maxTouchPoints || 0 });
 
 async function registration() {
   const existing = await navigator.serviceWorker.getRegistration();
@@ -26,64 +25,148 @@ async function currentSubscription() {
   }
 }
 
-// "Turn on match alerts" on the umpire's waiting screen: a phone notification
-// when the organizer sends a match, so the umpire can use other apps between
-// games. On iPhone that first needs the page on the Home Screen.
-export default function MatchAlerts({ session }) {
+const sameKey = (sub, keyBytes) => {
+  const raw = sub?.options?.applicationServerKey;
+  if (!raw || !keyBytes) return true; // can't tell: keep it
+  const a = new Uint8Array(raw);
+  return a.length === keyBytes.length && a.every((v, i) => v === keyBytes[i]);
+};
+
+// A subscription made for this server's key (an old one made with another
+// key is replaced, or alerts would silently never arrive).
+async function subscribe(reg, key) {
+  const keyBytes = base64UrlToBytes(key);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub, keyBytes)) {
+    await sub.unsubscribe().catch(() => {});
+    sub = null;
+  }
+  return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes });
+}
+
+// Signing out: stop this umpire's alerts reaching this phone. Best effort —
+// never holds up the sign-out.
+export async function forgetPushAlerts(session) {
+  if (!session || !browserCanPush()) return;
+  const sub = await currentSubscription();
+  if (sub?.endpoint) await umpireForgetPush(session, sub.endpoint).catch(() => {});
+}
+
+// Match alerts on this phone: whether they're on, turning them on, keeping
+// the server's copy of the subscription current (a browser can renew it), and
+// the umpire's test button. state: see alertsState.
+export function usePushAlerts(session) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [devices, setDevices] = useState(null); // phones of this umpire with alerts on
 
   const refresh = useCallback(async () => {
-    const supported = pushSupported();
-    const sub = supported ? await currentSubscription() : null;
+    const canPush = browserCanPush();
+    const key = canPush ? await fetchPushPublicKey() : null;
+    let sub = canPush ? await currentSubscription() : null;
+    const permission = canPush ? Notification.permission : 'default';
+    // Allowed before but the subscription is gone (browser dropped it, or it
+    // was made with an old key): sign up again quietly.
+    if (key && permission === 'granted' && (!sub || !sameKey(sub, base64UrlToBytes(key)))) {
+      try {
+        sub = await subscribe(await registration(), key);
+      } catch {
+        sub = null;
+      }
+    }
     const next = alertsState({
       ios: isIos(),
       standalone: isStandalone(),
-      pushSupported: supported,
-      permission: supported ? Notification.permission : 'default',
+      pushSupported: canPush,
+      permission,
       subscribed: Boolean(sub),
+      serverReady: Boolean(key) || !canPush,
     });
-    // Keep the server's copy current (a browser can rotate it).
-    if (next === 'on' && sub) umpireSavePush(session, sub.toJSON()).catch(() => {});
+    if (next === 'on' && sub && session) {
+      umpireSavePush(session, sub.toJSON(), thisDevice())
+        .then((res) => res?.ok && setDevices(res.devices ?? null))
+        .catch(() => {});
+    }
     setState(next);
   }, [session]);
 
   useEffect(() => {
     const t = setTimeout(refresh, 0);
-    return () => clearTimeout(t);
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refresh]);
 
-  const turnOn = async () => {
+  const turnOn = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
+      const key = await fetchPushPublicKey();
+      if (!key) throw new Error('not configured');
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
         setState(permission === 'denied' ? 'blocked' : 'off');
         return;
       }
-      const reg = await registration();
-      const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(VAPID) }));
-      const res = await umpireSavePush(session, sub.toJSON());
+      const sub = await subscribe(await registration(), key);
+      const res = await umpireSavePush(session, sub.toJSON(), thisDevice());
       if (!res?.ok) throw new Error(res?.error || 'save failed');
+      setDevices(res.devices ?? null);
       setState('on');
     } catch {
       setError("Couldn't turn alerts on on this phone. Keep this page open instead — new matches still appear here.");
     } finally {
       setBusy(false);
     }
+  }, [session]);
+
+  return { state, busy, error, devices, turnOn, refresh };
+}
+
+// "Send test notification": the server pushes one to every phone of this
+// umpire with alerts on. Says what happened, without promising delivery.
+export function TestAlertButton({ session, disabled }) {
+  const [status, setStatus] = useState(null); // { tone, text }
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const res = await umpireTestPush(session);
+      if (res?.ok) setStatus({ tone: 'ok', text: 'Sent — it should arrive within a few seconds. No alert? Check this phone’s notification settings.' });
+      else if (res?.error === 'too_soon') setStatus({ tone: 'warn', text: 'Just sent one. Try again in half a minute.' });
+      else if (res?.error === 'no_devices') setStatus({ tone: 'warn', text: 'Turn on alerts on this phone first.' });
+      else setStatus({ tone: 'warn', text: 'Couldn’t send a test right now.' });
+    } catch {
+      setStatus({ tone: 'warn', text: 'No signal — try again in a moment.' });
+    } finally {
+      setBusy(false);
+    }
   };
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        onClick={send}
+        disabled={busy || disabled}
+        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-sm font-bold text-white transition-transform duration-150 ease-out active:scale-[0.97] disabled:opacity-50"
+      >
+        {busy ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Send test notification
+      </button>
+      {status && <p className={`mt-2 text-xs font-semibold ${status.tone === 'ok' ? 'text-emerald-300' : 'text-amber-200'}`}>{status.text}</p>}
+    </div>
+  );
+}
 
-  if (!state || state === 'unsupported') return null;
-
-  if (state === 'on') {
-    return (
-      <p className="mt-4 flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-300">
-        <CheckCircle2 size={14} /> Match alerts on — you can use other apps between games
-      </p>
-    );
-  }
+// "Get an alert for each new match" on the waiting screen, while alerts are
+// off on this phone. On iPhone that first needs the page on the Home Screen.
+export default function MatchAlerts({ alerts }) {
+  const { state, busy, error, turnOn } = alerts;
+  if (!state || state === 'on' || state === 'unsupported' || state === 'unavailable') return null;
 
   return (
     <div className="mt-4 rounded-2xl border border-[#e4f14a]/30 bg-[#e4f14a]/[0.07] p-4 text-left">
@@ -106,10 +189,12 @@ export default function MatchAlerts({ session }) {
           </ol>
         </>
       ) : state === 'blocked' ? (
-        <p className="mt-1 text-xs text-white/65">Notifications are blocked for this site. Allow them in the phone's settings for your browser, then come back here.</p>
+        <p className="mt-1 text-xs text-white/65">Notifications are blocked for this site. Allow them in the phone&rsquo;s settings for your browser, then come back here.</p>
       ) : (
         <>
-          <p className="mt-1 text-xs text-white/65">Then you can use other apps between games — your phone buzzes when the organizer sends you a match.</p>
+          <p className="mt-1 text-xs text-white/65">
+            Then you can lock the phone or use other apps between games — it buzzes 5 times when you get a match, and reminds you until you answer.
+          </p>
           <button
             type="button"
             onClick={turnOn}

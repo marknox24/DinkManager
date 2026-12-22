@@ -62,34 +62,59 @@ export async function getMatchSignature(matchId) {
 
 export const umpireLinkUrl = (token) => `${window.location.origin}/u/${token}`;
 
-export const umpireSavePush = (session, subscription) => phoneRpc('umpire_save_push', { p_session: session, p_subscription: subscription });
+// ---- match alerts (Web Push) ---------------------------------------------------
+// The server sends every alert and reminder itself (umpire_alerts + the
+// umpire-push edge function, see supabase/add_umpire_alerts.sql); nothing here
+// sends a notification from an organizer's screen.
 
-// After a match is sent to a phone: ask the server to notify that phone (in
-// case the umpire is in another app). Best effort — the phone also checks
-// every few seconds while the page is open.
-// { matchId } after the organizer sends a match, or { onDeckId } for an
-// auto-assign line-up ("You're up next" / "New match"); the server sends
-// each line-up's notification once even if several screens ask.
-export async function notifyUmpire(matchId) {
-  return postNotify({ matchId });
-}
-export const notifyOnDeck = (onDeckId) => postNotify({ onDeckId });
+// The edge function that sends alerts; it also hands out the public key.
+export const UMPIRE_PUSH_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/umpire-push`;
 
-async function postNotify(body) {
-  try {
-    const { data } = await supabase.auth.getSession();
-    const token = data?.session?.access_token;
-    if (!token) return null;
-    const res = await fetch('/api/notify-umpire', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
-    });
-    return res.ok ? res.json() : null;
-  } catch {
-    return null;
+// The key phones subscribe with, or null when alerts aren't set up on the
+// server. Kept for the session so a reload doesn't ask again.
+let publicKeyPromise = null;
+export function fetchPushPublicKey() {
+  if (!publicKeyPromise) {
+    publicKeyPromise = fetch(UMPIRE_PUSH_URL, { signal: AbortSignal.timeout(8000) })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => (typeof body?.publicKey === 'string' && body.publicKey ? body.publicKey : null))
+      .catch(() => null)
+      .then((key) => {
+        if (!key) publicKeyPromise = null; // try again next time
+        return key;
+      });
   }
+  return publicKeyPromise;
 }
+
+// label: a short device name the organizer sees ("Android · Chrome").
+export const umpireSavePush = (session, subscription, label = null) =>
+  phoneRpc('umpire_save_push', { p_session: session, p_subscription: subscription, p_label: label });
+
+// Sign out: this phone stops getting the umpire's alerts.
+export const umpireForgetPush = (session, endpoint) => phoneRpc('umpire_forget_push', { p_session: session, p_endpoint: endpoint });
+
+// via: 'screen' (the new match is on screen) | 'button' (Acknowledge) |
+// 'opened' (Open digital scoring). Reminders stop on any of them.
+export const umpireAckMatch = (session, matchId, via) => phoneRpc('umpire_ack_match', { p_session: session, p_match_id: matchId, p_via: via });
+
+// A notification tapped later: { status: yours | reassigned | completed | cancelled | unknown }.
+export const umpireMatchStatus = (session, matchId) => phoneRpc('umpire_match_status', { p_session: session, p_match_id: matchId });
+
+// { ok, devices } or { ok: false, error: 'no_devices' | 'too_soon' }.
+export const umpireTestPush = (session) => phoneRpc('umpire_test_push', { p_session: session });
+
+// Organizer: push this match's alert again / stop its reminders.
+export const resendUmpireAlert = (matchId) => rpc('resend_umpire_alert', { p_match_id: matchId });
+export const stopUmpireAlert = (matchId) => rpc('stop_umpire_alert', { p_match_id: matchId });
+
+// Organizer: move a match on a phone to another umpire's phone, or take it
+// back to score here. { ok, match } or { ok: false, error }.
+export const reassignUmpireMatch = (matchId, umpireId) => rpc('reassign_umpire_match', { p_match_id: matchId, p_umpire_id: umpireId });
+export const recallUmpireMatch = (matchId) => rpc('recall_umpire_match', { p_match_id: matchId });
+
+// Organizer: "Remind until seen" — 0 (first alert only), 5, 10 or 15 minutes.
+export const setUmpireReminderMinutes = (eventId, minutes) => rpc('set_umpire_reminder_minutes', { p_event_id: eventId, p_minutes: minutes });
 
 // ---- breaks ----------------------------------------------------------------
 

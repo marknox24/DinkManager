@@ -1,21 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { CheckCircle2, CloudOff, Loader2, LogOut, PenLine, RefreshCw, Trophy, Wifi } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, CloudOff, Loader2, LogOut, PenLine, RefreshCw, Sun, Trophy, Wifi } from 'lucide-react';
 import Logo from '../../components/ui/Logo';
 import ScorerSetup from '../../components/scoring/ScorerSetup';
 import LiveScorer from '../../components/scoring/LiveScorer';
 import { setupFromMatch } from '../../components/scoring/setupFromMatch';
-import { useLiveScore, matchScoreKey, useWakeLock } from '../../components/scoring/useLiveScore';
+import { useLiveScore, matchScoreKey, hasLiveScore, useWakeLock } from '../../components/scoring/useLiveScore';
 import { announceNow } from '../../components/scoring/useAnnouncer';
 import { setVoiceAuth } from '../../components/scoring/humanVoice';
 import SignaturePad from '../../components/umpire/SignaturePad';
-import MatchAlerts from '../../components/umpire/MatchAlerts';
+import MatchAlerts, { TestAlertButton, forgetPushAlerts, usePushAlerts } from '../../components/umpire/MatchAlerts';
+import NewMatchScreen from '../../components/umpire/NewMatchScreen';
 import { AwayScreen, TakeBreak } from '../../components/umpire/AwayPanel';
 import { HelpSheet, HelpStatus, HelpTool, MedicalOverlay } from '../../components/umpire/HelpPanel';
 import { useLivePush } from '../../components/umpire/useLivePush';
 import { useHelpQueue } from '../../components/umpire/useHelpQueue';
-import { umpireCurrentMatch, umpireSignIn, umpireSubmitResult } from '../../data/umpirePhoneApi';
-import { infoKey, isOfflineError, liveScoreLabel, medicalMinutesFor, mergeHelpRequests, pendingKey, resultHeadline, sessionKey, submitOutcome, umpireRulesFor, umpireRulesLabel, winnerSigners } from '../../utils/umpirePhone';
+import { umpireAckMatch, umpireCurrentMatch, umpireMatchStatus, umpireSignIn, umpireSubmitResult } from '../../data/umpirePhoneApi';
+import {
+  ALERTS_LABELS,
+  addOpened,
+  infoKey,
+  isOfflineError,
+  liveScoreLabel,
+  matchGoneNotice,
+  medicalMinutesFor,
+  mergeHelpRequests,
+  openedId,
+  openedKey,
+  pendingKey,
+  resultHeadline,
+  sessionKey,
+  showNewMatchScreen,
+  submitOutcome,
+  umpireRulesFor,
+  umpireRulesLabel,
+  winnerSigners,
+} from '../../utils/umpirePhone';
 import { matchLevelLabel } from '../../data/playoffApi';
 import useSeo from '../../hooks/useSeo';
 
@@ -41,6 +61,52 @@ const writeJson = (key, value) => {
 };
 
 const btn = 'transition-transform duration-150 ease-out active:scale-[0.97]';
+
+// "Keep screen on while scoring" — on unless the umpire turned it off on this
+// phone. Only ever held while a match is open in the scorer.
+const KEEP_AWAKE_KEY = 'dm:umpire-keep-awake';
+const wakeLockSupported = () => typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+function useKeepAwakePref() {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(KEEP_AWAKE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const set = useCallback((value) => {
+    try {
+      localStorage.setItem(KEEP_AWAKE_KEY, value ? '1' : '0');
+    } catch {
+      /* storage blocked */
+    }
+    setOn(value);
+  }, []);
+  return [on, set];
+}
+
+function KeepAwakeSwitch({ on, onChange, dark = true }) {
+  const supported = wakeLockSupported();
+  return (
+    <label className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${dark ? 'bg-white/[0.06]' : 'bg-ink-100'}`}>
+      <Sun size={16} className={dark ? 'shrink-0 text-[#e4f14a]' : 'shrink-0 text-ink-600'} />
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-bold ${dark ? 'text-white' : 'text-ink-900'}`}>Keep screen on while scoring</span>
+        <span className={`block text-[11px] ${dark ? 'text-white/50' : 'text-ink-500'}`}>
+          {supported ? 'Only while a match is open — it can sleep again between matches.' : 'This phone can’t keep the screen on from a web page. Set a longer auto-lock in its settings.'}
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        checked={on && supported}
+        disabled={!supported}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-5 w-5 shrink-0 accent-[#e4f14a]"
+        aria-label="Keep screen on while scoring"
+      />
+    </label>
+  );
+}
 
 function Shell({ children, header = true, umpireName, onSignOut, offline = false }) {
   return (
@@ -208,7 +274,7 @@ function SignScreen({ setup, state, onBack, onSubmit, submitting, error }) {
 
 // One match on this phone, from setup to the signed result. Keyed by match
 // id by the parent, so its rally log (localStorage) is the right one.
-function MatchScoring({ match, session, help, onClosed, onSignedOut, onQueued, requests = [], skewMs = 0, onRequestsChanged }) {
+function MatchScoring({ match, session, help, onClosed, onSignedOut, onQueued, requests = [], skewMs = 0, onRequestsChanged, keepAwake = true, onKeepAwake }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const openRequest = requests.some((r) => !r.resolved_at);
   const medical = requests.find((r) => r.kind === 'medical' && !r.resolved_at);
@@ -218,7 +284,9 @@ function MatchScoring({ match, session, help, onClosed, onSignedOut, onQueued, r
   const [error, setError] = useState(null);
   const rules = umpireRulesFor(match.umpire_settings, match.bracket_kind);
   const syncStatus = useLivePush({ session, matchId: match.id, state, target: game?.setup?.target || rules.target, onClosed, onSignedOut, paused: submitting });
-  useWakeLock(true);
+  // Held while this match is open (setup, rallies, signature) and let go as
+  // soon as the result is sent or the match closes (this screen goes away).
+  useWakeLock(keepAwake);
   const medicalMinutes = medicalMinutesFor(match.umpire_settings);
   const title = `${match.category_name ? `${match.category_name}: ` : ''}${matchLevelLabel(match)}${match.court ? ` · Court ${match.court}` : ''}`;
 
@@ -270,6 +338,11 @@ function MatchScoring({ match, session, help, onClosed, onSignedOut, onQueued, r
             startLabel="Start scoring"
           />
         </div>
+        {onKeepAwake && (
+          <div className="mt-4">
+            <KeepAwakeSwitch on={keepAwake} onChange={onKeepAwake} />
+          </div>
+        )}
         <button
           type="button"
           onClick={() => setHelpOpen(true)}
@@ -288,6 +361,7 @@ function MatchScoring({ match, session, help, onClosed, onSignedOut, onQueued, r
   return (
     <>
       <LiveScorer
+        keepAwake={keepAwake}
         statusSlot={<SyncChip status={syncStatus} />}
         extraTool={<HelpTool active={openRequest} onClick={() => setHelpOpen(true)} />}
         title={title}
@@ -340,6 +414,35 @@ function UpNextCard({ onDeck }) {
   );
 }
 
+// Waiting screen: is this phone ready to get its next match?
+function DeviceStatus({ eventName, umpireName, offline, loaded, lastSyncAt, alertsState, devices, onDeck }) {
+  const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const alertsOn = alertsState === 'on';
+  const rows = [
+    ['Tournament', eventName || '—'],
+    ['Umpire', umpireName || '—'],
+    ['Connection', offline ? 'No signal' : loaded ? 'Connected' : 'Connecting…', offline ? 'warn' : loaded ? 'ok' : null],
+    ['Last sync', lastSyncAt ? time(lastSyncAt) : '—'],
+    ['Notifications', alertsState ? ALERTS_LABELS[alertsState] || alertsState : 'Checking…', alertsOn ? 'ok' : alertsState ? 'warn' : null],
+    ['This device', alertsOn ? `Gets alerts${devices > 1 ? ` · ${devices} devices` : ''}` : 'Keep this page open'],
+    ['Upcoming', onDeck ? `${onDeck.court ? `Court ${onDeck.court}` : 'Next match'} — you're up next` : 'Nothing yet'],
+  ];
+  const dot = { ok: 'bg-emerald-400', warn: 'bg-amber-400' };
+  return (
+    <dl className="mt-5 divide-y divide-white/[0.06] rounded-2xl bg-white/[0.04] px-3 text-left text-xs">
+      {rows.map(([label, value, tone]) => (
+        <div key={label} className="flex items-center justify-between gap-3 py-2">
+          <dt className="shrink-0 text-white/50">{label}</dt>
+          <dd className="flex min-w-0 items-center gap-1.5 text-right font-semibold text-white/90">
+            {tone && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot[tone]}`} />}
+            <span className="truncate">{value}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export default function UmpirePhonePage() {
   const { token } = useParams();
   useSeo({ path: '/u', noindex: true, title: 'Umpire | DinkManager', description: 'Score matches sent by the organizer.' });
@@ -363,6 +466,28 @@ export default function UmpirePhonePage() {
   const requests = mergeHelpRequests(info?.requests ?? [], help.queue);
   const hasOpenRequest = requests.some((r) => !r.resolved_at);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState(null);
+  const [keepAwake, setKeepAwake] = useKeepAwakePref();
+  const alerts = usePushAlerts(session?.session || null);
+  // Matches opened in the scorer on this phone: a reload goes straight back
+  // to the scorer instead of the "New match" screen.
+  const [openedList, setOpenedList] = useState(() => readJson(openedKey(token)) || []);
+  const openedIds = useMemo(() => new Set(openedList), [openedList]);
+  const markOpened = useCallback(
+    (id) => {
+      setOpenedList((list) => {
+        const next = addOpened(list, id);
+        writeJson(openedKey(token), next);
+        return next;
+      });
+    },
+    [token]
+  );
+  // A notification opens /u/<token>?m=<match>: if that match isn't this
+  // phone's any more, say why instead of opening anything.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const notifiedMatchId = searchParams.get('m');
+  const knownMatchIds = useRef(new Set());
 
   // The phone has no login, so its session key is what lets it ask the
   // server for new human-voice calls.
@@ -388,6 +513,11 @@ export default function UmpirePhonePage() {
     setSession(null);
     setInfo(null);
   }, [token]);
+  // The umpire tapped Sign out: this phone stops getting their alerts too.
+  const userSignOut = useCallback(() => {
+    forgetPushAlerts(session?.session);
+    signOut();
+  }, [session, signOut]);
 
   const poll = useCallback(async () => {
     if (!session) return;
@@ -399,6 +529,7 @@ export default function UmpirePhonePage() {
       writeJson(infoKey(token), res);
       setOffline(false);
       setLoaded(true);
+      setLastSyncAt(Date.now());
     } catch (e) {
       if (isOfflineError(e)) setOffline(true);
       setLoaded(true); // offline: keep showing what we have
@@ -442,9 +573,58 @@ export default function UmpirePhonePage() {
     const m = info?.match;
     if (!m || announcedId.current === m.id) return;
     announcedId.current = m.id;
-    navigator.vibrate?.([120, 80, 120]);
+    navigator.vibrate?.([300, 100, 300, 100, 300]);
     announceNow(`New match${m.court ? `, court ${m.court}` : ''}.`);
   }, [info]);
+
+  // Opened from a notification about a match: check it's still ours.
+  useEffect(() => {
+    if (!notifiedMatchId || !session || !loaded) return;
+    const clear = () =>
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('m');
+          return next;
+        },
+        { replace: true }
+      );
+    if (info?.match?.id === notifiedMatchId) {
+      // Tapped the alert for the match already here: that answers it (stops
+      // a Resend burst on a match that is already open in the scorer).
+      umpireAckMatch(session.session, notifiedMatchId, 'screen').catch(() => {});
+      clear();
+      return;
+    }
+    let stop = false;
+    umpireMatchStatus(session.session, notifiedMatchId)
+      .then((res) => {
+        if (stop) return;
+        if (res?.status && res.status !== 'yours') setNotice(matchGoneNotice(res.status));
+        else if (res?.status === 'yours') pollRef.current?.();
+        clear();
+      })
+      .catch(() => {
+        /* no signal: the link stays, checked again on the next load */
+      });
+    return () => {
+      stop = true;
+    };
+  }, [notifiedMatchId, session, loaded, info?.match?.id, setSearchParams]);
+
+  // A match this phone knew about was moved to another umpire or taken back.
+  const lastEnded = info?.last_ended ?? null;
+  const shownEnded = useRef(new Set());
+  useEffect(() => {
+    if (info?.match?.id) knownMatchIds.current.add(info.match.id);
+    if (!lastEnded || info?.match?.id === lastEnded.match_id) return;
+    const key = `${lastEnded.match_id}:${lastEnded.reason}`;
+    if (shownEnded.current.has(key)) return;
+    shownEnded.current.add(key);
+    if (knownMatchIds.current.has(lastEnded.match_id)) {
+      setNotice(matchGoneNotice(lastEnded.reason));
+    }
+  }, [info, lastEnded]);
 
   // A result that couldn't reach the server keeps retrying.
   useEffect(() => {
@@ -519,6 +699,14 @@ export default function UmpirePhonePage() {
     );
   }
 
+  if (info?.match && !sent && showNewMatchScreen(info.match, { openedIds, hasScore: hasLiveScore(info.match.id) })) {
+    return (
+      <Shell umpireName={umpireName} onSignOut={userSignOut} offline={offline}>
+        <NewMatchScreen key={openedId(info.match)} match={info.match} session={session.session} onOpen={() => markOpened(openedId(info.match))} />
+      </Shell>
+    );
+  }
+
   if (info?.match && !sent) {
     return (
       <MatchScoring
@@ -530,10 +718,23 @@ export default function UmpirePhonePage() {
         skewMs={skewMs}
         onRequestsChanged={onRequestsChanged}
         onSignedOut={signOut}
+        keepAwake={keepAwake}
+        onKeepAwake={setKeepAwake}
         onClosed={(msg) => {
+          const closedId = info.match.id;
           setNotice(msg || 'The organizer closed this match, so the score here was not sent.');
           setInfo((i) => (i ? { ...i, match: null } : i));
           poll();
+          // Moved to another umpire, or taken back: say which.
+          if (!msg) {
+            umpireMatchStatus(session.session, closedId)
+              .then((res) => {
+                if (res?.status === 'reassigned' || res?.status === 'cancelled') {
+                  setNotice(`${matchGoneNotice(res.status)} The score on this phone was not sent.`);
+                }
+              })
+              .catch(() => {});
+          }
         }}
         onQueued={(entry) => {
           if (entry.done) {
@@ -550,7 +751,7 @@ export default function UmpirePhonePage() {
   }
 
   return (
-    <Shell umpireName={umpireName} onSignOut={signOut} offline={offline}>
+    <Shell umpireName={umpireName} onSignOut={userSignOut} offline={offline}>
       {sent && (
         <div className="mb-5 rounded-2xl bg-emerald-500/15 p-5 text-center">
           <CheckCircle2 size={32} className="mx-auto text-emerald-300" />
@@ -596,10 +797,26 @@ export default function UmpirePhonePage() {
             <UpNextCard onDeck={onDeck} />
           ) : (
             <>
-              <p className="text-base font-bold">{loaded ? 'Waiting for your next match' : 'Connecting…'}</p>
-              <p className="mt-1 text-sm text-white/55">When the organizer sends you a match, it opens here with a buzz.</p>
+              <p className="text-base font-black uppercase tracking-wide">{loaded ? 'Waiting for next match' : 'Connecting…'}</p>
+              <p className="mt-1 text-sm text-white/65">{offline ? 'No signal right now — reconnecting by itself.' : 'Your device is connected to the tournament.'}</p>
+              <p className="mt-1 text-sm text-white/55">Keep notifications enabled to receive your next match assignment.</p>
             </>
           )}
+          <DeviceStatus
+            eventName={eventName}
+            umpireName={umpireName}
+            offline={offline}
+            loaded={loaded}
+            lastSyncAt={lastSyncAt}
+            alertsState={alerts.state}
+            devices={alerts.devices ?? info?.devices ?? null}
+            onDeck={onDeck}
+          />
+          <MatchAlerts alerts={alerts} />
+          {alerts.state === 'on' && <TestAlertButton session={session.session} />}
+          <div className="mt-3 text-left">
+            <KeepAwakeSwitch on={keepAwake} onChange={setKeepAwake} />
+          </div>
           <div className="mt-4">
             <HelpStatus requests={requests} help={help} onChanged={() => poll()} />
           </div>
@@ -621,7 +838,6 @@ export default function UmpirePhonePage() {
               setInfo((i) => ({ ...(i || {}), away: res.away }));
             }}
           />
-          <MatchAlerts session={session.session} />
         </div>
       )}
     </Shell>

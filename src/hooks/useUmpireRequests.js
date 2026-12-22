@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { listUmpireRequests, notifyOnDeck, setAutoAssignUmpires } from '../data/umpirePhoneApi';
+import { listUmpireRequests, setAutoAssignUmpires, setUmpireReminderMinutes } from '../data/umpirePhoneApi';
 import { onDeckKey, onDeckTitle, requestTitle, unseenOnDeck, unseenRequests } from '../utils/umpirePhone';
 
 const POLL_MS = 8000;
@@ -36,19 +36,20 @@ function notifyHidden(title, body, tag) {
 // Help calls, medical timeouts and auto-assign line-ups from umpire phones,
 // checked every 8 s on any event page. New ones chime, and show a system
 // notification when this tab is in the background and notifications are
-// allowed. Also sends each line-up's phone notification ("You're up next",
-// then "New match") — the server hands each one to a single screen. Stops for
-// people who aren't allowed to see them.
+// allowed. Also brings each phone match's alert status and the umpires'
+// alert devices (the phones' own notifications are sent by the server).
+// Stops for people who aren't allowed to see them.
 export function useUmpireRequests(eventId, { enabled = true } = {}) {
   const [requests, setRequests] = useState([]);
   const [onDeck, setOnDeck] = useState([]);
   const [phones, setPhones] = useState([]);
   const [autoAssign, setAutoAssignState] = useState(false);
+  const [reminderMinutes, setReminderMinutesState] = useState(10);
+  const [devices, setDevices] = useState([]);
   const [skewMs, setSkewMs] = useState(0);
   const [active, setActive] = useState(false); // the event has umpire phone links
   const seen = useRef(null); // ids already alerted (null until the first load)
   const seenDeck = useRef(null);
-  const pushed = useRef(new Set()); // line-up pushes this screen already asked for
   const denied = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -65,18 +66,12 @@ export function useUmpireRequests(eventId, { enabled = true } = {}) {
       if (fresh.length || freshDeck.length) chime();
       fresh.forEach((r) => notifyHidden(r.kind === 'medical' ? 'Medical timeout' : `${r.umpire_name} needs help`, requestTitle(r), r.id));
       freshDeck.forEach((d) => notifyHidden('Next umpire', `${onDeckTitle(d)} — ${d.team_a_name} vs ${d.team_b_name}`, onDeckKey(d)));
-      for (const d of deck) {
-        const due = (d.status === 'waiting' && !d.pushed_at) || (d.status === 'sent' && !d.sent_pushed_at);
-        const key = onDeckKey(d);
-        if (due && !pushed.current.has(key)) {
-          pushed.current.add(key);
-          notifyOnDeck(d.id);
-        }
-      }
       setRequests(rows);
       setOnDeck(deck);
       setPhones(res?.phones || []);
       setAutoAssignState(Boolean(res?.auto_assign));
+      if (typeof res?.reminder_minutes === 'number') setReminderMinutesState(res.reminder_minutes);
+      setDevices(res?.devices || []);
       setActive(res?.active !== false);
     } catch (e) {
       if (/not authorized/i.test(e?.message || '')) denied.current = true;
@@ -112,5 +107,15 @@ export function useUmpireRequests(eventId, { enabled = true } = {}) {
     [eventId, refresh]
   );
 
-  return { requests, onDeck, phones, autoAssign, skewMs, enabled, refresh, setAutoAssign };
+  // "Remind until seen": 0 (first alert only), 5, 10 or 15 minutes.
+  const setReminderMinutes = useCallback(
+    async (minutes) => {
+      const value = await setUmpireReminderMinutes(eventId, minutes);
+      setReminderMinutesState(value);
+      return value;
+    },
+    [eventId]
+  );
+
+  return { requests, onDeck, phones, devices, autoAssign, reminderMinutes, skewMs, enabled, refresh, setAutoAssign, setReminderMinutes };
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Check, Gavel, Pencil, Plus, Smartphone, Trash2, X } from 'lucide-react';
-import { createUmpire, deleteUmpire, getUmpireWorkload, listCategories, listUmpires, updateUmpire } from '../../../data/eventsApi';
+import { Check, Gavel, Pencil, Plus, RotateCcw, Smartphone, Trash2, X } from 'lucide-react';
+import { createUmpire, deleteUmpire, getUmpireWorkload, listCategories, listUmpires, resetUmpireGames, updateUmpire } from '../../../data/eventsApi';
 import { listLiveMatchesForEvent } from '../../../data/bracketsApi';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
@@ -10,11 +10,12 @@ import { useOrganizerLiveSync } from '../../../hooks/useOrganizerLiveSync';
 import { gamesLabel, umpireRotation, workloadFromMatches } from '../../../utils/umpireRotation';
 import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLayout';
 import UmpireAccessModal from '../../../components/organizer/UmpireAccessModal';
+import ResetUmpireCountsModal from '../../../components/organizer/ResetUmpireCountsModal';
 import { endUmpireAway, listUmpirePhones, setUmpireAway } from '../../../data/umpirePhoneApi';
 import { useUmpireBreaks } from '../../../hooks/useUmpireBreaks';
 import { useUmpireDesk } from '../../../hooks/useUmpireDesk';
 import { useNow } from '../../../hooks/useNow';
-import { AutoAssignSwitch, AwayChip, BreakButton } from '../../../components/organizer/UmpireBreakBits';
+import { AutoAssignSwitch, AwayChip, BreakButton, ReminderMinutesPicker } from '../../../components/organizer/UmpireBreakBits';
 import { formatClock } from '../../../utils/umpirePhone';
 
 function StatTile({ label, value }) {
@@ -26,8 +27,30 @@ function StatTile({ label, value }) {
   );
 }
 
-function Chip({ tone, children }) {
-  return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${tone}`}>{children}</span>;
+function Chip({ tone, children, title }) {
+  return (
+    <span title={title} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${tone}`}>
+      {children}
+    </span>
+  );
+}
+
+// Does this umpire get match alerts? (phones with alerts turned on)
+function AlertDevicesChip({ devices }) {
+  if (!devices?.count) {
+    return (
+      <Chip tone="bg-ink-100 text-ink-500" title="No phone has match alerts on — the umpire only sees new matches while the umpire page is open.">
+        Alerts off
+      </Chip>
+    );
+  }
+  const when = devices.last_ok_at ? new Date(devices.last_ok_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const title = [devices.labels?.length ? devices.labels.join(', ') : null, when ? `Last alert reached a phone at ${when}` : 'No alert sent yet'].filter(Boolean).join(' · ');
+  return (
+    <Chip tone="bg-sky-100 text-sky-700" title={title}>
+      Alerts on{devices.count > 1 ? ` · ${devices.count}` : ''}
+    </Chip>
+  );
 }
 
 // The bar is the umpire's games as a share of the busiest umpire's, so the
@@ -41,6 +64,13 @@ function GamesBar({ row }) {
       <span className="w-16 shrink-0 text-right text-xs font-bold tabular-nums text-ink-600">{gamesLabel(row.count)}</span>
     </div>
   );
+}
+
+// "2:30 PM" today, "Dec 13, 2:30 PM" otherwise.
+function formatResetTime(at) {
+  const d = new Date(at);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString(undefined, sameDay ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 export default function UmpiresPage() {
@@ -61,13 +91,15 @@ export default function UmpiresPage() {
   // umpire_id → last time their phone checked in (null = link made, never opened).
   const [phones, setPhones] = useState(() => new Map());
   const [phoneFor, setPhoneFor] = useState(null);
+  const [resetOpen, setResetOpen] = useState(false);
   // Breaks: who is on one now (with a running timer) and today's totals.
   const { awayById, totalsFor, refresh: refreshBreaks, applyRow } = useUmpireBreaks(eventId, { withLog: true });
   const now = useNow(1000);
   const breakTotals = useMemo(() => totalsFor(now), [totalsFor, now]);
   const loadPhones = useCallback(() => listUmpirePhones(eventId).then(setPhones).catch(() => {}), [eventId]);
   // A first phone link switches the event's help-call checks to full speed.
-  const { refresh: refreshDesk } = useUmpireDesk();
+  const { refresh: refreshDesk, devices: alertDevices } = useUmpireDesk();
+  const devicesByUmpire = new Map(alertDevices.map((d) => [d.umpire_id, d]));
   const phonesChanged = useCallback(() => {
     loadPhones();
     refreshDesk();
@@ -111,7 +143,7 @@ export default function UmpiresPage() {
     categoryIds,
     paused: false,
     onChange: (rows) => {
-      setWorkload(workloadFromMatches(rows));
+      setWorkload(workloadFromMatches(rows, umpires));
       setWorkloadFailed(false);
       setLiveMatches(rows.filter((m) => m.status === 'in_progress'));
     },
@@ -197,6 +229,29 @@ export default function UmpiresPage() {
     }
   };
 
+  // null = the whole pool. Results stay; only games from now on count.
+  const resetCounts = async (ids) => {
+    const everyone = ids === null || ids.length === umpires.length;
+    if (everyone) {
+      const ok = await confirm({
+        title: 'Reset every umpire\u2019s count?',
+        confirmLabel: 'Reset all',
+        message: 'All umpires start again from 0 games. Match results don\u2019t change.',
+      });
+      if (!ok) return;
+    }
+    try {
+      const updated = await resetUmpireGames(eventId, everyone ? null : ids);
+      const byId = new Map(updated.map((u) => [u.id, u]));
+      setUmpires((prev) => prev.map((u) => byId.get(u.id) || u));
+      setResetOpen(false);
+      await loadWorkload();
+      pushToast(everyone ? 'All game counts reset' : `Game count reset for ${updated.map((u) => u.name).join(', ')}`, 'success');
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
   const removeUmpire = async (u) => {
     const ok = await confirm({
       title: `Remove ${u.name}?`,
@@ -248,7 +303,7 @@ export default function UmpiresPage() {
         )}
 
         <div className="rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center gap-2.5">
+          <div className="mb-4 flex flex-wrap items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
               <Gavel size={17} strokeWidth={2.3} />
             </span>
@@ -259,7 +314,17 @@ export default function UmpiresPage() {
                 {showCounts && umpires.length > 1 ? ' · fewest games first' : ''}
               </p>
             </div>
-            <div className="ml-auto">
+            <div className="flex w-full items-center justify-end gap-2 sm:ml-auto sm:w-auto">
+              {showCounts && umpires.length > 0 && (
+                <button
+                  onClick={() => setResetOpen(true)}
+                  title="Start game counts again from 0"
+                  className="press-scale flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 py-1.5 text-[11px] font-bold text-ink-600 shadow-sm ring-1 ring-ink-200 transition hover:bg-ink-100 sm:px-3"
+                >
+                  <RotateCcw size={11} /> Reset counts
+                </button>
+              )}
+              <ReminderMinutesPicker />
               <AutoAssignSwitch />
             </div>
           </div>
@@ -317,9 +382,13 @@ export default function UmpiresPage() {
                       {showCounts && row.fewest && <Chip tone="bg-amber-100 text-amber-700">Fewer games</Chip>}
                       {row.onCourt && <Chip tone="bg-brand-100 text-brand-700">On court</Chip>}
                       {phones.has(u.id) && <Chip tone="bg-emerald-100 text-emerald-700">{phones.get(u.id) ? 'Phone ready' : 'Phone link made'}</Chip>}
+                      {phones.has(u.id) && <AlertDevicesChip devices={devicesByUmpire.get(u.id)} />}
                       {away && <AwayChip away={away} now={now} />}
                     </div>
                     {showCounts && <GamesBar row={row} />}
+                    {showCounts && u.games_reset_at && (
+                      <div className="mt-1 text-[11px] font-semibold text-ink-400">Count reset {formatResetTime(u.games_reset_at)}</div>
+                    )}
                     {bt && (
                       <div className="mt-1 text-[11px] font-semibold text-ink-500">
                         Breaks today: {bt.count} · {formatClock(bt.seconds)} total
@@ -383,6 +452,7 @@ export default function UmpiresPage() {
           )}
         </div>
       </div>
+      {resetOpen && <ResetUmpireCountsModal rows={rotation.rows} onReset={resetCounts} onClose={() => setResetOpen(false)} />}
       {phoneFor && <UmpireAccessModal umpire={phoneFor} onClose={() => setPhoneFor(null)} onChanged={phonesChanged} />}
     </EventWorkspaceLayout>
   );

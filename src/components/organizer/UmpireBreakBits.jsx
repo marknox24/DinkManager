@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Coffee, Play, WifiOff, Zap } from 'lucide-react';
+import { BellRing, Coffee, Play, WifiOff, Zap } from 'lucide-react';
 import { useUmpireDesk } from '../../hooks/useUmpireDesk';
 import { useToast } from '../../context/ToastContext';
 import { AWAY_REASONS, awayReason, awayTimer, formatClock, phoneSignal } from '../../utils/umpirePhone';
@@ -123,6 +123,56 @@ export function AutoAssignSwitch({ compact = false }) {
         <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform duration-150 ${autoAssign ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
       </span>
     </button>
+  );
+}
+
+// "Remind until seen": a new match buzzes the umpire's phone 5 times (3 s
+// apart); if they still haven't answered, the server reminds them after
+// 1 min, then every 2 min, for this long. Off = the 5 buzzes only.
+export const REMINDER_CHOICES = [
+  { value: 0, label: 'Off' },
+  { value: 5, label: '5 min' },
+  { value: 10, label: '10 min' },
+  { value: 15, label: '15 min' },
+];
+export function ReminderMinutesPicker() {
+  const { reminderMinutes, setReminderMinutes, enabled } = useUmpireDesk();
+  const { pushToast } = useToast();
+  const [saving, setSaving] = useState(false);
+  if (!enabled) return null;
+  const change = async (e) => {
+    const minutes = Number(e.target.value);
+    setSaving(true);
+    try {
+      await setReminderMinutes(minutes);
+      pushToast(minutes === 0 ? 'Reminders off — each new match still buzzes the phone 5 times' : `Phones are reminded for up to ${minutes} min until the umpire answers`, 'success');
+    } catch (err) {
+      pushToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <label
+      className="flex shrink-0 items-center gap-1.5 rounded-full border border-ink-200 bg-white py-1 pl-2.5 pr-1.5 text-[11px] font-bold text-ink-600"
+      title="A new match buzzes the umpire's phone 5 times, 3 seconds apart. If they still don't answer, it buzzes again after 1 minute, then every 2 minutes, for this long. Off = the 5 buzzes only."
+    >
+      <BellRing size={12} className="text-ink-400" />
+      <span className="whitespace-nowrap">Remind</span>
+      <select
+        value={reminderMinutes}
+        onChange={change}
+        disabled={saving}
+        aria-label="Remind umpires until they answer"
+        className="cursor-pointer rounded-full bg-ink-50 px-1.5 py-0.5 text-[11px] font-bold text-ink-800 outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-60"
+      >
+        {REMINDER_CHOICES.map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

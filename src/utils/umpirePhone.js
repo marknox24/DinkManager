@@ -39,8 +39,9 @@ export function winnerSigners(setup, winner) {
   return names.slice(0, count);
 }
 
-// "11–1 · Maria & Jose won": the bigger score first and the winner's first
-// names, so the umpire reads the result the way they'd say it out loud.
+// "Maria & Jose won 11–1": a submitted (or waiting) result told winner
+// first, the way the umpire just saw it on the signing screen. `entry` is
+// { payload: { scoreA, scoreB }, teams } as kept by the phone page.
 export function resultHeadline(entry) {
   const a = Number(entry?.payload?.scoreA) || 0;
   const b = Number(entry?.payload?.scoreB) || 0;
@@ -149,13 +150,116 @@ export function newUmpireResults(rows, seenIds, sinceMs) {
 // Whether this phone can get "New match" notifications, and what the umpire
 // needs to do first. iPhones only allow web notifications for a site added
 // to the Home Screen and opened from there.
-//   on | off (can turn on) | blocked (denied in settings) | home-screen | unsupported
-export function alertsState({ ios, standalone, pushSupported, permission, subscribed }) {
+//   on | off (can turn on) | blocked (denied in settings) | home-screen |
+//   unsupported (this browser can't) | unavailable (not set up on the server)
+export function alertsState({ ios, standalone, pushSupported, permission, subscribed, serverReady = true }) {
+  if (!serverReady) return 'unavailable';
   if (ios && !standalone) return 'home-screen';
   if (!pushSupported) return 'unsupported';
   if (permission === 'denied') return 'blocked';
   if (permission === 'granted' && subscribed) return 'on';
   return 'off';
+}
+
+// What the waiting screen says about alerts on this phone.
+export const ALERTS_LABELS = {
+  on: 'On',
+  off: 'Off — turn them on below',
+  blocked: 'Blocked in phone settings',
+  'home-screen': 'Add to Home Screen first',
+  unsupported: "This browser can't",
+  unavailable: 'Not available yet',
+};
+
+// "Android · Chrome", "iPhone · Home Screen app": which phone an alert
+// subscription belongs to, for the organizer's Umpires page.
+export function deviceLabel(userAgent = '', { standalone = false, maxTouchPoints = 0 } = {}) {
+  const ua = String(userAgent);
+  const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
+  const os = /Android/i.test(ua)
+    ? 'Android'
+    : /iPhone|iPod/.test(ua)
+      ? 'iPhone'
+      : ipad
+        ? 'iPad'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Macintosh|Mac OS X/.test(ua)
+            ? 'Mac'
+            : /CrOS/.test(ua)
+              ? 'Chromebook'
+              : /Linux/.test(ua)
+                ? 'Linux'
+                : 'Device';
+  if (standalone) return `${os} · Home Screen app`;
+  const browser = /SamsungBrowser/.test(ua)
+    ? 'Samsung Internet'
+    : /EdgA?\//.test(ua)
+      ? 'Edge'
+      : /OPR\//.test(ua)
+        ? 'Opera'
+        : /Firefox|FxiOS/.test(ua)
+          ? 'Firefox'
+          : /Chrome|CriOS/.test(ua)
+            ? 'Chrome'
+            : /Safari/.test(ua)
+              ? 'Safari'
+              : 'Browser';
+  return `${os} · ${browser}`;
+}
+
+// The match a notification was about is no longer on this phone: what to
+// tell the umpire (from umpire_match_status / umpire_current_match.last_ended).
+export function matchGoneNotice(status) {
+  if (status === 'reassigned') return 'That match was moved to another umpire. Wait here for your next match.';
+  if (status === 'completed') return 'That match is already finished. Wait here for your next match.';
+  if (status === 'cancelled') return 'The organizer took that match back or cancelled it. Wait here for your next match.';
+  return "That match isn't on this phone any more. Wait here for your next match.";
+}
+
+// Should the phone show the "NEW MATCH FOUND!" screen (Acknowledge / Open
+// digital scoring) before the scorer? Not once this phone opened it, the
+// phone already has a score for it, or it's already being scored.
+export function showNewMatchScreen(match, { openedIds, hasScore = false } = {}) {
+  if (!match) return false;
+  if (hasScore || match.umpire_stage === 'scoring') return false;
+  if (match.alert?.opened_at) return false;
+  return !(openedIds && openedIds.has(openedId(match)));
+}
+
+// What "opened on this phone" is remembered by: the alert (one per time the
+// match is sent), so a match handed back to this umpire later counts as new.
+export function openedId(match) {
+  return match?.alert?.id ? `a:${match.alert.id}` : match?.id;
+}
+
+// Matches opened on this phone (so a reload goes straight to the scorer).
+export function openedKey(token) {
+  return `dm:umpire-opened:${token}`;
+}
+export const OPENED_KEEP = 20;
+export function addOpened(list, matchId) {
+  const next = [matchId, ...(Array.isArray(list) ? list : []).filter((id) => id !== matchId)];
+  return next.slice(0, OPENED_KEEP);
+}
+
+// Organizer: one line about a phone match's alert, for the court card.
+//   { tone: 'ok' | 'warn' | 'muted', text }
+export function alertStatusLine(alert, devices, { formatTime = (iso) => iso } = {}) {
+  if (!alert) return devices > 0 ? { tone: 'muted', text: 'Sent — waiting for umpire' } : { tone: 'muted', text: 'Sent · no alert device' };
+  if (alert.opened_at) return { tone: 'ok', text: `Opened ${formatTime(alert.opened_at)}` };
+  if (alert.acknowledged_at) {
+    const how = alert.ack_via === 'screen' ? 'Seen' : 'Acknowledged';
+    return { tone: 'ok', text: `${how} ${formatTime(alert.acknowledged_at)}` };
+  }
+  if (!devices || alert.last_result === 'no_devices') return { tone: 'muted', text: 'Not seen · no alert device' };
+  const times = alert.delivered_count || 0;
+  if (alert.last_result === 'failed' && times === 0) return { tone: 'warn', text: 'Alert not delivered · not seen' };
+  if (times === 0) return { tone: 'muted', text: 'Alerting…' };
+  return {
+    tone: 'warn',
+    text: `Alerted ${times}× · not seen${alert.reminding ? '' : alert.stopped_at ? ' · reminders stopped' : ' · reminders over'}`,
+  };
 }
 
 // VAPID public key (base64url) → the bytes PushManager.subscribe wants.
