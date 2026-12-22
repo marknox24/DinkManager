@@ -7,6 +7,7 @@ import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLa
 import MatchScheduleView from '../../../components/schedule/MatchScheduleView';
 import { readWithFallback } from '../../../lib/offlineRead';
 import { cacheCategories, getCachedCategories } from '../../../hooks/useOfflineCache';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 export default function MatchSchedulePage() {
   const { eventId } = useParams();
@@ -39,7 +40,7 @@ export default function MatchSchedulePage() {
           Estimated start and end times for every match. Recalculated automatically as matches start, finish, or run long — players see the same schedule on your event page.
         </p>
       </div>
-      {categories == null ? <div className="py-16 text-center text-sm text-ink-400">Loading…</div> : <MatchScheduleView event={event} categories={categories} mode="organizer" />}
+      {categories == null ? <LoadingBlock /> : <MatchScheduleView event={event} categories={categories} mode="organizer" />}
     </EventWorkspaceLayout>
   );
 }

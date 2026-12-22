@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import ExpiredAccessPage from '../../pages/auth/ExpiredAccessPage';
+import LoadingScreen from '../ui/LoadingScreen';
 
 export default function ProtectedRoute({ children, role = 'organizer', requireAdmin = false }) {
   const { user, loading, profile, profileLoading, needsMfaChallenge, isExpired, isAdmin } = useAuth();
@@ -8,7 +9,7 @@ export default function ProtectedRoute({ children, role = 'organizer', requireAd
 
   if (loading || (user && profileLoading)) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>
+      <LoadingScreen />
     );
   }
 

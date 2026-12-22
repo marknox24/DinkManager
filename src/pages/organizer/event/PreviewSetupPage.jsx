@@ -6,6 +6,7 @@ import { listCategories } from '../../../data/eventsApi';
 import { useToast } from '../../../context/ToastContext';
 import { useEventAccess } from '../../../context/EventAccessContext';
 import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLayout';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 export default function PreviewSetupPage() {
   const { eventId } = useParams();
@@ -60,7 +61,7 @@ export default function PreviewSetupPage() {
       </div>
 
       {!loaded ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : categories.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-ink-200 bg-white py-12 text-center text-sm text-ink-400">
           Add categories in Edit event before opening a preview.

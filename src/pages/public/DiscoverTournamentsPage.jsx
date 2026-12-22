@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Search, Trophy, X } from 'lucide-react';
 import Logo from '../../components/ui/Logo';
 import TournamentCard from '../../components/public/TournamentCard';
+import { posterIndexesFor } from '../../components/ui/PosterTemplate';
 import EventHeroCarousel from '../../components/public/EventHeroCarousel';
-import { getPublishedEvents, getEventMediaUrl } from '../../data/eventsApi';
+import { getPublishedEvents } from '../../data/eventsApi';
+import CoverThumb from '../../components/ui/CoverThumb';
 import { listMyRegistrationSummaries } from '../../data/playerApi';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -82,6 +84,8 @@ export default function DiscoverTournamentsPage() {
     return base.filter((e) => e.name.toLowerCase().includes(q) || (e.location_address || '').toLowerCase().includes(q));
   }, [sortedEvents, statusTab, query]);
 
+  const posterPicks = useMemo(() => posterIndexesFor(filtered), [filtered]);
+
   // Only events with a real banner earn a hero slide — a photo-driven
   // carousel with a broken/missing image for one slide would undercut the
   // whole effect. Still nearest-date-first since it's filtered from the
@@ -95,7 +99,7 @@ export default function DiscoverTournamentsPage() {
     if (!events) return [];
     return events
       .filter((e) => e.cover_photo_path)
-      .map((e) => getEventMediaUrl(e.cover_photo_path))
+      .map((e) => e.cover_photo_path)
       .slice(0, 9);
   }, [events]);
 
@@ -196,7 +200,7 @@ export default function DiscoverTournamentsPage() {
         {filtered && filtered.length > 0 && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((event) => (
-              <TournamentCard key={event.id} event={event} myRegistrations={myRegsByEvent[event.id]} />
+              <TournamentCard key={event.id} event={event} myRegistrations={myRegsByEvent[event.id]} posterIndex={posterPicks.get(event.id)} />
             ))}
           </div>
         )}
@@ -207,8 +211,8 @@ export default function DiscoverTournamentsPage() {
           <h2 className="mb-1 font-display text-xl font-bold text-ink-900">Moments from the courts</h2>
           <p className="mb-5 text-sm text-ink-500">A look at tournaments hosted on DinkManager.</p>
           <div className="columns-2 gap-3 sm:columns-3 [&>img]:mb-3">
-            {galleryImages.map((src, i) => (
-              <img key={i} src={src} alt="" loading="lazy" className="w-full rounded-2xl object-cover" />
+            {galleryImages.map((path) => (
+              <CoverThumb key={path} path={path} className="w-full rounded-2xl object-cover" />
             ))}
           </div>
         </section>

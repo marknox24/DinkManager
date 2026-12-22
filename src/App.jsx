@@ -13,6 +13,7 @@ import { EventAccessLayout, EventIndexRedirect, RequireEventPermission } from '.
 // SetupRequiredPage stays a static import — it's the fallback RequireSupabase
 // itself renders below, tiny, and needed before any lazy chunk could resolve.
 import SetupRequiredPage from './pages/SetupRequiredPage';
+import LoadingScreen from './components/ui/LoadingScreen';
 
 // Every other page is route-split with React.lazy: previously all 31 pages
 // (marketing, auth, the entire organizer app, player app, admin, public
@@ -67,7 +68,7 @@ const DinkManagerDemoPage = lazy(() => import('./pages/legacy/DinkManagerDemoPag
 // "Loading…" state, so a lazy chunk resolving looks identical to the
 // auth-check loading state that was already there.
 function RouteFallback() {
-  return <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>;
+  return <LoadingScreen />;
 }
 
 // Catches a lazy route chunk failing to load — most commonly an already-open

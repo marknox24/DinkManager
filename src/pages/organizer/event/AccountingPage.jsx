@@ -22,6 +22,7 @@ import ExpenseFormModal from '../../../components/organizer/ExpenseFormModal';
 import EarningFormModal from '../../../components/organizer/EarningFormModal';
 import ReceiptThumbnail from '../../../components/organizer/ReceiptThumbnail';
 import Switch from '../../../components/ui/Switch';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 // Lazy: both pull in xlsx/jspdf, several hundred KB neither of which should
 // load until the organizer actually asks to export something.
@@ -218,7 +219,7 @@ export default function AccountingPage() {
       </div>
 
       {loading ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : (
         <>
           <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">

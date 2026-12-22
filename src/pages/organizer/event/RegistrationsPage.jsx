@@ -67,6 +67,7 @@ import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/play
 import { PLAN_LIMITS } from '../../../data/plans';
 import Select from '../../../components/ui/Select';
 import { formatRating, ratingBands, ratingOf } from '../../../utils/partnerDraw';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 // Lazy: both pull in xlsx/jspdf (via utils/excel.js and utils/pdf.js), which
 // together are several hundred KB — no reason to fetch that until the
@@ -789,7 +790,7 @@ export default function RegistrationsPage() {
       </div>
 
       {!loaded ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : (
         <>
           {event?.ask_shirt_size && <ShirtSizeTally tally={tallyShirtSizes(registrations)} />}

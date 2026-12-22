@@ -13,6 +13,7 @@ import { cacheCategories, getCachedCategories, cacheRegistrations, getCachedRegi
 import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLayout';
 import ConnectionStatusPill from '../../../components/organizer/ConnectionStatusPill';
 import EventCheckinQr from '../../../components/organizer/EventCheckinQr';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -196,7 +197,7 @@ export default function CheckInManagePage() {
       </div>
 
       {!loaded ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : (
         <>
           <div className="relative mb-4">

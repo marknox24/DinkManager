@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarDays, Clock, Files, HandHelping, Image as ImageIcon, MapPin, Plus, RefreshCw, Settings2, Users } from 'lucide-react';
+import { CalendarDays, Clock, Files, HandHelping, MapPin, Plus, RefreshCw, Settings2, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import useAutoUpdate from '../../hooks/useAutoUpdate';
 import {
   createEvent,
   duplicateEvent,
-  getEventMediaUrl,
   getCoverPhotoObjectPosition,
   getOnboardingProgress,
   listMyEvents,
@@ -25,6 +24,9 @@ import WelcomeOnboardingModal from '../../components/organizer/WelcomeOnboarding
 import PricingPromptModal from '../../components/organizer/PricingPromptModal';
 import PlanApprovedModal from '../../components/organizer/PlanApprovedModal';
 import AccountTypeCard from '../../components/ui/AccountTypeCard';
+import CoverThumb from '../../components/ui/CoverThumb';
+import PosterTemplate, { posterIndexesFor } from '../../components/ui/PosterTemplate';
+import { useCoverThumbBackfill } from '../../hooks/useCoverThumbBackfill';
 
 // Where a staffer's event card should link to — their first granted nav
 // page, since assuming /overview would 404 into the "no access" panel for
@@ -55,6 +57,11 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [events, setEvents] = useState(null);
   const [staffedEvents, setStaffedEvents] = useState(null);
+  // Small card copies for posters saved before they existed (own events only:
+  // staff may not be allowed to add files to someone else's event).
+  useCoverThumbBackfill((events || []).map((e) => e.cover_photo_path));
+  const ownPosterPicks = posterIndexesFor(events);
+  const staffPosterPicks = posterIndexesFor(staffedEvents);
   const [creating, setCreating] = useState(false);
   const [duplicatingId, setDuplicatingId] = useState(null);
   const [progress, setProgress] = useState(null);
@@ -370,16 +377,13 @@ export default function DashboardPage() {
               className="hover-lift animate-rise-in flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white text-left shadow-sm"
             >
               {event.cover_photo_path ? (
-                <img loading="lazy" decoding="async"
-                  src={getEventMediaUrl(event.cover_photo_path)}
-                  alt=""
+                <CoverThumb
+                  path={event.cover_photo_path}
                   className="h-32 w-full object-cover"
                   style={{ objectPosition: getCoverPhotoObjectPosition(event) }}
                 />
               ) : (
-                <div className="flex h-32 w-full items-center justify-center bg-gradient-to-br from-brand-50 to-brand-100 text-brand-300">
-                  <ImageIcon size={26} />
-                </div>
+                <PosterTemplate seed={event.id} index={ownPosterPicks.get(event.id)} className="block h-32 w-full" />
               )}
               <div className="flex flex-1 flex-col p-5">
                 <div className="mb-3 flex items-start justify-between gap-2">
@@ -454,16 +458,13 @@ export default function DashboardPage() {
                 className="hover-lift animate-rise-in flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white text-left shadow-sm"
               >
                 {event.cover_photo_path ? (
-                  <img loading="lazy" decoding="async"
-                    src={getEventMediaUrl(event.cover_photo_path)}
-                    alt=""
+                  <CoverThumb
+                    path={event.cover_photo_path}
                     className="h-32 w-full object-cover"
                     style={{ objectPosition: getCoverPhotoObjectPosition(event) }}
                   />
                 ) : (
-                  <div className="flex h-32 w-full items-center justify-center bg-gradient-to-br from-brand-50 to-brand-100 text-brand-300">
-                    <ImageIcon size={26} />
-                  </div>
+                  <PosterTemplate seed={event.id} index={staffPosterPicks.get(event.id)} className="block h-32 w-full" />
                 )}
                 <div className="flex flex-1 flex-col p-5">
                   <div className="mb-3 flex items-start justify-between gap-2">

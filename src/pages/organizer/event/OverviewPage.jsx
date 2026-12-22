@@ -9,6 +9,7 @@ import { useToast } from '../../../context/ToastContext';
 import { useEventAccess } from '../../../context/EventAccessContext';
 import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLayout';
 import StatusBadge from '../../../components/organizer/StatusBadge';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 function StatTile({ icon: Icon, label, value, accent }) {
   return (
@@ -149,7 +150,7 @@ export default function OverviewPage() {
       </div>
 
       {!loaded ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : (
         <div className="flex flex-col gap-6">
           {steps.length > 0 && event?.status !== 'finished' && <SetupGuide steps={steps} dayLinks={dayLinks} />}

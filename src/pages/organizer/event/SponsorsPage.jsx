@@ -8,6 +8,7 @@ import { useConfirm } from '../../../context/ConfirmContext';
 import { useEventAccess } from '../../../context/EventAccessContext';
 import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLayout';
 import SponsorFormModal from '../../../components/organizer/SponsorFormModal';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 const TIER_ORDER = ['gold', 'silver', 'bronze', 'regular'];
 
@@ -112,7 +113,7 @@ export default function SponsorsPage() {
       </div>
 
       {loading ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : (
         <div className="flex flex-col gap-4">
           <SummaryCard

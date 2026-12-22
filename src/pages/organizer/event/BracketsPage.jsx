@@ -71,6 +71,7 @@ import AdjustStandingsModal from '../../../components/organizer/AdjustStandingsM
 import { bracketTreeApplies } from '../../../utils/bracketTree';
 import { isKnockoutFormat } from '../../../utils/formats';
 import BracketView from '../../../components/brackets/BracketView';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 // One collapsible section per drawn pool — standings + its own recent
 // matches. Starting/logging matches lives on Match List; this page draws
@@ -189,7 +190,7 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
       {expanded && (
         <div className="border-t border-ink-100">
           {!loaded ? (
-            <div className="py-8 text-center text-sm text-ink-400">Loading…</div>
+            <LoadingBlock className="py-8" />
           ) : (
             <>
               {(adjusted || onAdjust) && (
@@ -1250,7 +1251,7 @@ export default function BracketsPage() {
       <OfflineQueueBanner onDiscarded={() => Promise.all([loadLiveMatches(), loadAllBracketDetails(), loadBracketProgress(), loadCategoryMatches()])} />
 
       {!loaded ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : categories.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-ink-200 bg-white py-12 text-center text-sm text-ink-400">
           Add categories in Edit event before drawing brackets.
@@ -1308,7 +1309,7 @@ export default function BracketsPage() {
           )}
 
           {loadingBrackets ? (
-            <div className="py-10 text-center text-sm text-ink-400">Loading…</div>
+            <LoadingBlock className="py-10" />
           ) : bracketsError ? (
             <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center">
               <AlertTriangle size={22} className="mx-auto mb-2 text-rose-400" />

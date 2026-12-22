@@ -14,6 +14,7 @@ import {
   adminReviewChangeRequest,
   listChangeRequestMessages,
 } from '../../data/changeRequestsApi';
+import { LoadingBlock } from '../../components/ui/LoadingScreen';
 
 const STATUS_STYLES = {
   pending: 'bg-amber-100 text-amber-800',
@@ -233,7 +234,7 @@ export default function AdminRequestDetailPage() {
             </button>
           </div>
         ) : (
-          <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+          <LoadingBlock />
         )}
       </OrganizerLayout>
     );

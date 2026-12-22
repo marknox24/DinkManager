@@ -10,6 +10,7 @@ import { formatDateRange, formatRelativeTime } from '../../utils/format';
 import PlayerLayout from '../../components/player/PlayerLayout';
 import AccountTypeCard from '../../components/ui/AccountTypeCard';
 import TournamentCard from '../../components/public/TournamentCard';
+import { posterIndexesFor } from '../../components/ui/PosterTemplate';
 import RegistrationStatusBadge from '../../components/player/RegistrationStatusBadge';
 
 // Only these show up anywhere in the system today (registrations.status
@@ -85,6 +86,7 @@ export default function PlayerDashboardPage() {
     return map;
   }, [registrations]);
   const browseEvents = (availableEvents || []).slice(0, 3);
+  const posterPicks = posterIndexesFor(browseEvents);
 
   const statusCounts = useMemo(() => {
     const counts = { all: (registrations || []).length, pending: 0, approved: 0, waitlisted: 0, denied: 0, refunded: 0 };
@@ -219,7 +221,7 @@ export default function PlayerDashboardPage() {
       {browseEvents.length > 0 && (
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {browseEvents.map((event) => (
-            <TournamentCard key={event.id} event={event} myRegistrations={myRegsByEvent[event.id]} />
+            <TournamentCard key={event.id} event={event} myRegistrations={myRegsByEvent[event.id]} posterIndex={posterPicks.get(event.id)} />
           ))}
         </div>
       )}

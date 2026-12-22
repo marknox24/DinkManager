@@ -271,3 +271,146 @@ body {
     position: static;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Loading screen: a pickleball dinking back and forth over the net.
+   Markup lives in src/components/ui/LoadingScreen.jsx, with a copy in
+   index.html's #root so the first visit shows it before any JS runs.
+
+   Layers, outside in: .dm-ball-x carries the sideways travel, .dm-ball-y the
+   arc (gravity: slowing on the way up, speeding up on the way down), then
+   .dm-ball-squash flattens it on landing, and the ball spins with travel.
+   Only transform and opacity animate, and all of it is CSS, so it stays
+   smooth while the page's own JavaScript is busy loading.
+   ------------------------------------------------------------------------- */
+.dm-loader {
+  --dm-period: 1.7s;
+  --dm-reach: 52px;
+  --dm-height: 46px;
+  animation: dm-loader-in 320ms cubic-bezier(0.23, 1, 0.32, 1) 180ms both;
+}
+/* Taking over from a loader that was just on screen: no second fade-in. */
+.dm-loader[data-instant] {
+  animation: none;
+}
+.dm-loader-stage {
+  position: relative;
+  width: 168px;
+  height: 84px;
+}
+.dm-loader-sm .dm-loader-stage {
+  transform: scale(0.72);
+  margin: -12px 0;
+}
+.dm-loader-court {
+  position: absolute;
+  inset: auto 0 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #cdd9e3 14%, #cdd9e3 86%, transparent);
+}
+.dm-loader-net {
+  position: absolute;
+  left: 50%;
+  bottom: 11px;
+  width: 8px;
+  height: 26px;
+  margin-left: -4px;
+  background:
+    repeating-linear-gradient(180deg, rgb(57 80 100 / 0.45) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgb(57 80 100 / 0.45) 0 1px, transparent 1px 4px);
+}
+/* The white tape along the top of the net. */
+.dm-loader-net::before {
+  content: '';
+  position: absolute;
+  inset: -3px -1px auto;
+  height: 4px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #395064;
+}
+.dm-ball-x,
+.dm-shadow-x {
+  position: absolute;
+  left: 50%;
+  margin-left: -11px;
+  animation: dm-ball-x var(--dm-period) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+.dm-ball-x {
+  bottom: 11px;
+}
+.dm-shadow-x {
+  bottom: 6px;
+}
+.dm-ball-y {
+  animation: dm-ball-y var(--dm-period) infinite;
+}
+.dm-ball-squash {
+  transform-origin: 50% 100%;
+  animation: dm-ball-squash var(--dm-period) linear infinite;
+}
+.dm-ball-spin {
+  display: block;
+  animation: dm-ball-spin var(--dm-period) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+.dm-shadow {
+  width: 22px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(28 39 51 / 0.22);
+  animation: dm-ball-shadow var(--dm-period) infinite;
+}
+
+@keyframes dm-loader-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dm-ball-x {
+  0%, 100% { transform: translateX(calc(var(--dm-reach) * -1)); }
+  50% { transform: translateX(var(--dm-reach)); }
+}
+/* Each half is one dink: up (ease-out) to the top over the net, then down
+   (ease-in) to the far side — the shape of a thrown ball's arc. */
+@keyframes dm-ball-y {
+  0%, 50%, 100% { transform: translateY(0); animation-timing-function: cubic-bezier(0.33, 0.67, 0.67, 1); }
+  25%, 75% { transform: translateY(calc(var(--dm-height) * -1)); animation-timing-function: cubic-bezier(0.33, 0, 0.67, 0.33); }
+}
+@keyframes dm-ball-squash {
+  0%, 50%, 100% { transform: scale(1.16, 0.82); }
+  5%, 45%, 55%, 95% { transform: scale(1); }
+}
+@keyframes dm-ball-spin {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(240deg); }
+}
+@keyframes dm-ball-shadow {
+  0%, 50%, 100% { transform: scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.33, 0.67, 0.67, 1); }
+  25%, 75% { transform: scale(0.45); opacity: 0.35; animation-timing-function: cubic-bezier(0.33, 0, 0.67, 0.33); }
+}
+@keyframes dm-loader-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* Reduced motion: the ball rests on the court and gently fades instead. */
+@media (prefers-reduced-motion: reduce) {
+  .dm-loader {
+    animation-name: fade-in;
+  }
+  .dm-ball-x,
+  .dm-shadow-x,
+  .dm-ball-y,
+  .dm-ball-squash,
+  .dm-ball-spin,
+  .dm-shadow {
+    animation: none;
+  }
+  .dm-ball-x,
+  .dm-shadow-x {
+    transform: translateX(calc(var(--dm-reach) * -0.6));
+  }
+  .dm-ball-squash {
+    animation: dm-loader-breathe 1.6s ease-in-out infinite;
+  }
+}

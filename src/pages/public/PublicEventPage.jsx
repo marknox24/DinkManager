@@ -8,7 +8,6 @@ import {
   ExternalLink,
   Globe,
   Home,
-  Image as ImageIcon,
   Layers,
   LayoutGrid,
   Mail,
@@ -56,6 +55,8 @@ import StatusBadge from '../../components/organizer/StatusBadge';
 import RegistrationStatusBadge from '../../components/player/RegistrationStatusBadge';
 import { copyToClipboard } from '../../utils/clipboard';
 import { renderRichText, stripRichText } from '../../utils/richText';
+import LoadingScreen from '../../components/ui/LoadingScreen';
+import PosterTemplate from '../../components/ui/PosterTemplate';
 
 const CONTACT_ICONS = { Phone, Email: Mail, Website: Globe };
 const COURT_TYPE_ICONS = { indoor: Home, outdoor: Sun, mixed: CloudSun };
@@ -448,7 +449,7 @@ export default function PublicEventPage() {
   useSeo(eventSeo(event, categories, { token, slug }));
 
   if (event === undefined) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>;
+    return <LoadingScreen label="Loading tournament" />;
   }
 
   if (event === null) {
@@ -584,9 +585,7 @@ export default function PublicEventPage() {
               style={{ objectPosition: getCoverPhotoObjectPosition(event) }}
             />
           ) : (
-            <div className="flex h-48 w-full items-center justify-center bg-gradient-to-br from-brand-50 to-brand-100 text-brand-300 sm:h-64">
-              <ImageIcon size={32} />
-            </div>
+            <PosterTemplate seed={event.id} className="block h-48 w-full sm:h-64" />
           )}
           <div className="p-5 sm:p-6">
             <div className="flex flex-wrap items-start gap-x-3 gap-y-2">

@@ -3,6 +3,7 @@ import { RefreshCw, ShieldAlert, WifiOff } from 'lucide-react';
 import ProtectedRoute from './ProtectedRoute';
 import { EventAccessProvider, useEventAccess } from '../../context/EventAccessContext';
 import { OfflineSyncProvider } from '../../context/OfflineSyncContext';
+import LoadingScreen from '../ui/LoadingScreen';
 
 function NoAccessPanel({ expired }) {
   return (
@@ -59,7 +60,7 @@ function EventAccessBoundary({ children }) {
   const { loading, isOwner, isStaff, event } = useEventAccess();
 
   if (loading) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>;
+    return <LoadingScreen label="Loading your event" />;
   }
 
   if (!isOwner && !isStaff) {

@@ -5,6 +5,7 @@ import Logo from '../../components/ui/Logo';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
+import LoadingScreen from '../../components/ui/LoadingScreen';
 
 export default function ResetPasswordPage() {
   const { user, loading, profile, profileLoading, updatePassword } = useAuth();
@@ -36,7 +37,7 @@ export default function ResetPasswordPage() {
   };
 
   if (loading || (user && profileLoading)) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>;
+    return <LoadingScreen />;
   }
 
   return (

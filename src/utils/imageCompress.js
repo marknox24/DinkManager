@@ -92,6 +92,32 @@ export async function compressImage(file, { maxDimension = 1600, quality = 0.8 }
   }
 }
 
+// The small card copy of a poster (see coverThumb.js): bound by width, WebP
+// where the browser can encode it, else JPEG on white. Returns a Blob, or
+// null for files we don't shrink (SVG, GIF, PDFs) or when decoding fails.
+export async function makeCoverThumb(file, { width = 720, quality = 0.75 } = {}) {
+  if (!file || !file.type?.startsWith('image/') || SKIP_TYPES.has(file.type)) return null;
+  try {
+    const bitmap = await decode(file);
+    const scale = Math.min(1, width / bitmap.width);
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    bitmap.close?.();
+    let blob = await toBlob(canvas, 'image/webp', quality);
+    if (!blob || blob.type !== 'image/webp') blob = await toBlob(canvas, 'image/jpeg', quality);
+    return blob || null;
+  } catch {
+    return null;
+  }
+}
+
 // Receipts and payment proofs must stay legible (small print, reference
 // numbers), so they keep more resolution than a cover photo does.
 export const COVER_PHOTO = { maxDimension: 1920, quality: 0.8 };

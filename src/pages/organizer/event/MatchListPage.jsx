@@ -78,6 +78,7 @@ import { isLowerSide } from '../../../utils/doubleElimination';
 import { clearBlockedReason, forfeitResult, hasDependentMatch } from '../../../utils/forfeit';
 import { workloadFromMatches } from '../../../utils/umpireRotation';
 import { liveElapsedSeconds, matchResultLabel, resultTag, teamLabel } from '../../../utils/match';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 // Match-template formats ("RR:Custom Match 1") are generated through the same
 // pool-schedule path as Round Robin, just from a fixed template.
@@ -1055,7 +1056,7 @@ export default function MatchListPage() {
       )}
 
       {!loaded ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : categories.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-ink-200 bg-white py-12 text-center text-sm text-ink-400">
           Add categories in Edit event before generating a match list.
@@ -1176,7 +1177,7 @@ export default function MatchListPage() {
           )}
 
           {loadingMatches ? (
-            <div className="py-10 text-center text-sm text-ink-400">Loading…</div>
+            <LoadingBlock className="py-10" />
           ) : brackets.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-ink-200 bg-white p-8 text-center">
               <ListOrdered size={22} className="mx-auto mb-2 text-ink-300" />

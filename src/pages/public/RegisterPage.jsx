@@ -28,6 +28,7 @@ import { rememberRegistration, statusPath } from '../../utils/refunds';
 import { copyToClipboard } from '../../utils/clipboard';
 import LevelPicker from '../../components/public/LevelPicker';
 import { levelsOf } from '../../utils/partnerLevels';
+import LoadingScreen from '../../components/ui/LoadingScreen';
 
 // Organizers use the link to look into a player's history, which they can't
 // do on a private profile. When the event requires the link, the notice says
@@ -392,7 +393,7 @@ export default function RegisterPage() {
   };
 
   if (event === undefined) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>;
+    return <LoadingScreen label="Loading sign-up form" />;
   }
   if (event === null) {
     return (

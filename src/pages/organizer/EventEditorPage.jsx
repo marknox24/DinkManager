@@ -41,6 +41,7 @@ import {
   updateCategory,
   updateEvent,
   updateRegistrationField,
+  uploadCoverPhoto,
   uploadEventMedia,
   getEventMediaUrl,
   generateUniqueSlug,
@@ -408,7 +409,7 @@ export default function EventEditorPage() {
     if (!file) return;
     setUploadingCover(true);
     try {
-      const { path } = await uploadEventMedia(eventId, file);
+      const { path } = await uploadCoverPhoto(eventId, file);
       await saveField({ cover_photo_path: path });
     } catch (e) {
       pushToast(e.message, 'error');

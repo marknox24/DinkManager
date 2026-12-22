@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { listRegistrations } from '../../data/eventsApi';
 import { pairsAsEntries } from '../../utils/partnerDraw';
 import { addPlayerToBracket, getBracketAssignmentsForEvent, getBracketProgressForCategory, listBracketsForCategory } from '../../data/bracketsApi';
+import { LoadingBlock } from '../ui/LoadingScreen';
 
 function teamLabel(reg) {
   return reg.player2_name ? `${reg.player_name} & ${reg.player2_name}` : reg.player_name;
@@ -156,7 +157,7 @@ export default function AddPlayerToBracketModal({ eventId, categories, onAdded, 
 
             <div className="flex max-h-80 flex-col gap-1.5 overflow-y-auto">
               {loading ? (
-                <div className="py-8 text-center text-sm text-ink-400">Loading…</div>
+                <LoadingBlock className="py-8" />
               ) : filteredRegistrations.length === 0 ? (
                 <div className="py-8 text-center text-sm text-ink-400">
                   {registrations.length === 0 ? 'No approved registrations in this event yet.' : 'No players match your search.'}

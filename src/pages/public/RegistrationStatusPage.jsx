@@ -4,6 +4,7 @@ import { CheckCircle2, Clock, ListOrdered, RotateCcw, XCircle } from 'lucide-rea
 import { getRegistrationStatus } from '../../data/eventsApi';
 import RegistrationStatusBadge from '../../components/player/RegistrationStatusBadge';
 import { formatShortDate, savedRegistrations, statusPath } from '../../utils/refunds';
+import LoadingScreen from '../../components/ui/LoadingScreen';
 
 // What each status means for the player, in plain words.
 const STATUS_INFO = {
@@ -37,7 +38,7 @@ export default function RegistrationStatusPage() {
   const others = reg ? savedRegistrations().filter((r) => r.id !== registrationId && r.linkBase === linkBase) : [];
 
   if (reg === undefined) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>;
+    return <LoadingScreen label="Loading your registration" />;
   }
 
   const info = reg ? STATUS_INFO[reg.status] || STATUS_INFO.pending : null;

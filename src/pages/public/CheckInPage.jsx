@@ -13,6 +13,7 @@ import {
 import { flattenCheckinRows, findOtherCategoryMatches } from '../../utils/checkin';
 import { useConfirm } from '../../context/ConfirmContext';
 import Logo from '../../components/ui/Logo';
+import LoadingScreen from '../../components/ui/LoadingScreen';
 
 // Was 4s: a hundred phones waiting on a partner meant ~25 queries/second.
 // 12s (+jitter, paused while the phone is hidden) is still quick enough that
@@ -328,7 +329,7 @@ export default function CheckInPage() {
   };
 
   if (event === undefined) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#f3f6f8] text-sm text-ink-400">Loading…</div>;
+    return <LoadingScreen label="Loading check-in" />;
   }
   if (event === null) {
     return (

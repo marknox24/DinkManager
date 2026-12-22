@@ -3,7 +3,7 @@ import UmpireRequestAlerts from './UmpireRequestAlerts';
 import { UmpireDeskContext } from '../../hooks/useUmpireDesk';
 import { useUmpireRequests } from '../../hooks/useUmpireRequests';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeftRight, Award, CalendarClock, Gavel, LayoutGrid, ListOrdered, Lock, LogOut, Menu, MonitorPlay, PencilLine, QrCode, Settings, Shuffle, UserCog, Users, Wallet, WifiOff, X } from 'lucide-react';
+import { ArrowLeftRight, Award, CalendarClock, Check, Copy, ExternalLink, Gavel, LayoutGrid, ListOrdered, Lock, LogOut, Menu, MonitorPlay, PencilLine, QrCode, Settings, Shuffle, UserCog, Users, Wallet, WifiOff, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useEventAccess } from '../../context/EventAccessContext';
@@ -68,6 +68,21 @@ export default function EventWorkspaceLayout({ event: eventProp, children }) {
   const event = eventProp ?? ctxEvent;
   const eventName = event?.name;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // The page players see. A draft isn't public yet, so it's only offered
+  // once the event is published.
+  const publicPath = event?.slug && event?.is_published ? `/e/${event.slug}` : null;
+  const copyPublicLink = () => {
+    const url = `${window.location.origin}${publicPath}`;
+    navigator.clipboard?.writeText(url).then(
+      () => {
+        setCopied(true);
+        pushToast('Event link copied', 'success');
+        setTimeout(() => setCopied(false), 2000);
+      },
+      () => pushToast(url, 'info')
+    );
+  };
   // Umpire phones' help calls, medical timeouts and next-umpire line-ups,
   // polled once here for every event page (see useUmpireDesk).
   const umpireDesk = useUmpireRequests(eventId, { enabled: isOwner || can('matchlist') || can('umpires') });
@@ -114,6 +129,32 @@ export default function EventWorkspaceLayout({ event: eventProp, children }) {
             <PencilLine size={16} strokeWidth={2.3} className="text-brand-600" /> Edit Event Details
           </Link>
         )}
+        {publicPath ? (
+          <div className="mt-2 flex gap-1.5">
+            <a
+              href={publicPath}
+              target="_blank"
+              rel="noopener"
+              onClick={() => setMobileOpen(false)}
+              className="flex min-h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-white/10 px-3 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-[0.98]"
+            >
+              <ExternalLink size={15} strokeWidth={2.3} /> View Page
+            </a>
+            <button
+              type="button"
+              onClick={copyPublicLink}
+              title="Copy the event link"
+              aria-label="Copy the event link"
+              className="flex min-h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white transition hover:bg-white/15 active:scale-[0.95]"
+            >
+              {copied ? <Check size={15} strokeWidth={2.5} className="text-accent-teal" /> : <Copy size={15} strokeWidth={2.3} />}
+            </button>
+          </div>
+        ) : (
+          event && !event.is_published && (
+            <p className="mt-2 px-0.5 text-[11px] leading-snug text-ink-400">Your event page goes live when you publish the event.</p>
+          )
+        )}
       </div>
 
       <nav className="flex flex-col gap-4">
@@ -159,7 +200,17 @@ export default function EventWorkspaceLayout({ event: eventProp, children }) {
           <button onClick={() => setMobileOpen(true)} className="flex h-9 w-9 items-center justify-center rounded-xl border border-ink-200 text-ink-600">
             <Menu size={18} />
           </button>
-          <span className="truncate font-display text-sm font-bold text-ink-900">{eventName}</span>
+          <span className="min-w-0 flex-1 truncate font-display text-sm font-bold text-ink-900">{eventName}</span>
+          {publicPath && (
+            <a
+              href={publicPath}
+              target="_blank"
+              rel="noopener"
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-ink-200 px-3 text-xs font-bold text-ink-700"
+            >
+              <ExternalLink size={14} /> View page
+            </a>
+          )}
         </header>
         {event?.status === 'finished' && (
           <div className="sticky top-0 z-30 flex items-center gap-2 bg-ink-900 px-4 py-2 text-xs font-semibold text-white sm:px-6">

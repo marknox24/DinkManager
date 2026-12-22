@@ -20,6 +20,7 @@ import Tabs from '../../../components/ui/Tabs';
 import CategoryPlayOrderFields from '../../../components/organizer/CategoryPlayOrderFields';
 import RegistrationSettingsPanel from '../../../components/organizer/RegistrationSettingsPanel';
 import { playOrderSummary } from '../../../utils/bracketSets';
+import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 function parseYmd(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -473,7 +474,7 @@ export default function SettingsPage() {
       </div>
 
       {!pendingLoaded ? (
-        <div className="py-16 text-center text-sm text-ink-400">Loading…</div>
+        <LoadingBlock />
       ) : (
         <div className="mx-auto max-w-2xl">
           <Tabs

@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient';
-import { compressImage, COVER_PHOTO, DOCUMENT_PHOTO } from '../utils/imageCompress';
+import { compressImage, COVER_PHOTO, DOCUMENT_PHOTO, makeCoverThumb } from '../utils/imageCompress';
+import { COVER_THUMB_QUALITY, COVER_THUMB_WIDTH, coverThumbPath } from '../utils/coverThumb';
 import { fetchCachedJson } from '../lib/cachedFetch';
 import { assertUploadSize } from '../utils/uploadLimits';
 
@@ -806,6 +807,51 @@ export async function uploadEventMedia(eventId, rawFile) {
   if (error) throw error;
   const { data } = supabase.storage.from('event-media').getPublicUrl(path);
   return { path, publicUrl: data.publicUrl };
+}
+
+// The event poster: the full image plus a small card copy (coverThumb.js).
+// The small copy is a bonus: if it fails, the poster is still saved and
+// cards just load the full image.
+export async function uploadCoverPhoto(eventId, rawFile) {
+  const result = await uploadEventMedia(eventId, rawFile);
+  await saveCoverThumb(result.path, rawFile);
+  return result;
+}
+
+async function saveCoverThumb(path, source) {
+  const thumbPath = coverThumbPath(path);
+  if (!thumbPath) return false;
+  try {
+    const blob = await makeCoverThumb(source, { width: COVER_THUMB_WIDTH, quality: COVER_THUMB_QUALITY });
+    if (!blob) return false;
+    const { error } = await supabase.storage
+      .from('event-media')
+      .upload(thumbPath, blob, { contentType: blob.type, cacheControl: '31536000' });
+    // Already there (another tab made it first) counts as done.
+    if (error && !/exists|duplicate/i.test(error.message || '')) throw error;
+    return true;
+  } catch (e) {
+    console.warn('Poster small copy not saved', e);
+    return false;
+  }
+}
+
+export function getEventThumbUrl(path) {
+  const thumbPath = coverThumbPath(path);
+  return thumbPath ? getEventMediaUrl(thumbPath) : getEventMediaUrl(path);
+}
+
+// Older posters were saved before small copies existed. When their organizer
+// opens the dashboard, make the missing ones from the full poster, once.
+export async function ensureCoverThumb(path) {
+  const thumbPath = coverThumbPath(path);
+  if (!thumbPath) return false;
+  const head = await fetch(getEventMediaUrl(thumbPath), { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+  if (head?.ok) return true;
+  const res = await fetch(getEventMediaUrl(path), { cache: 'force-cache' }).catch(() => null);
+  if (!res?.ok) return false;
+  const blob = await res.blob();
+  return saveCoverThumb(path, new File([blob], 'poster', { type: blob.type || 'image/jpeg' }));
 }
 
 export async function uploadRegistrationFile(eventId, rawFile) {
