@@ -444,6 +444,14 @@ export default function RegisterPage() {
               ? 'No payment needed now. The organizer will contact you if a spot opens up.'
               : 'The organizer will review your registration and confirm your spot.'}
           </p>
+          {!isWaitlist && selectedCategory?.fee_amount > 0 && (
+            <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
+              Fee: {selectedCategory.fee_amount} {selectedCategory.fee_currency}.{' '}
+              {event.payment_qr_path
+                ? 'If you haven’t paid yet, use the payment details from the last step.'
+                : 'The organizer will tell you how and when to pay.'}
+            </p>
+          )}
           {registrationId && (
             <div className="mt-5 rounded-2xl bg-brand-50 p-4 text-left ring-1 ring-brand-100">
               <p className="text-sm font-bold text-ink-900">Check your status anytime</p>
@@ -497,7 +505,7 @@ export default function RegisterPage() {
           </p>
           {selectedCategory && currentLabel !== 'Category' && (
             <p className="min-w-0 truncate text-xs font-semibold text-ink-600">
-              {selectedCategory.name} · {selectedCategory.fee_amount > 0 ? `${selectedCategory.fee_amount} ${selectedCategory.fee_currency}` : 'Free'}
+              {selectedCategory.name} · {isWaitlist ? 'Waiting list' : selectedCategory.fee_amount > 0 ? `${selectedCategory.fee_amount} ${selectedCategory.fee_currency}` : 'Free'}
             </p>
           )}
         </div>

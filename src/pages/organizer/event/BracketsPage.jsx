@@ -305,7 +305,11 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
                           })()
                         ) : (
                           <td className="border-l border-ink-100 px-3 py-2 text-center" title="Expected once the matchlist is generated">
-                            <div className="font-mono text-sm font-bold text-ink-400">0/{templateExpected ? (templateExpected.get(t.id) ?? 0) : expected.perTeam}</div>
+                            {/* A knockout team's match count depends on its results, so no
+                                round robin style "0/7" target here. */}
+                            <div className="font-mono text-sm font-bold text-ink-400">
+                              {knockoutLabel ? '—' : `0/${templateExpected ? (templateExpected.get(t.id) ?? 0) : expected.perTeam}`}
+                            </div>
                             <div className="text-[10px] font-semibold text-ink-400">not generated</div>
                           </td>
                         )}

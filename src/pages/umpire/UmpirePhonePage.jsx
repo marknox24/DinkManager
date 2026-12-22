@@ -15,7 +15,7 @@ import { HelpSheet, HelpStatus, HelpTool, MedicalOverlay } from '../../component
 import { useLivePush } from '../../components/umpire/useLivePush';
 import { useHelpQueue } from '../../components/umpire/useHelpQueue';
 import { umpireCurrentMatch, umpireSignIn, umpireSubmitResult } from '../../data/umpirePhoneApi';
-import { infoKey, isOfflineError, liveScoreLabel, medicalMinutesFor, mergeHelpRequests, pendingKey, sessionKey, submitOutcome, umpireRulesFor, umpireRulesLabel, winnerSigners } from '../../utils/umpirePhone';
+import { infoKey, isOfflineError, liveScoreLabel, medicalMinutesFor, mergeHelpRequests, pendingKey, resultHeadline, sessionKey, submitOutcome, umpireRulesFor, umpireRulesLabel, winnerSigners } from '../../utils/umpirePhone';
 import { matchLevelLabel } from '../../data/playoffApi';
 import useSeo from '../../hooks/useSeo';
 
@@ -99,12 +99,19 @@ function PinScreen({ token, onSignedIn }) {
     <Shell>
       <h1 className="text-2xl font-extrabold">Enter your umpire PIN</h1>
       <p className="mt-1 text-sm text-white/60">The 4-digit PIN from the organizer. You only need it once on this phone.</p>
-      <div className="my-6 flex justify-center gap-3" aria-label={`${pin.length} of 4 digits entered`}>
+      <div className="mb-3 mt-6 flex justify-center gap-3" aria-label={`${pin.length} of 4 digits entered`}>
         {[0, 1, 2, 3].map((i) => (
           <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? 'bg-[#e4f14a]' : 'bg-white/15'}`} />
         ))}
       </div>
-      {error && <p className="mb-4 rounded-xl bg-rose-500/15 px-3 py-2 text-center text-sm font-semibold text-rose-200">{error}</p>}
+      {/* The message slot is always there, so a wrong PIN doesn't push the
+          keypad down under a thumb that's about to tap the next digit. */}
+      <p
+        role="alert"
+        className={`mb-4 flex min-h-10 items-center justify-center rounded-xl px-3 py-1 text-center text-sm font-semibold ${error ? 'bg-rose-500/15 text-rose-200' : ''}`}
+      >
+        {error}
+      </p>
       <div className="grid grid-cols-3 gap-3">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].map((d) =>
           d === '' ? (
@@ -496,15 +503,13 @@ export default function UmpirePhonePage() {
   const eventName = info?.event_name || session.event_name;
 
   if (pending && !pending.done) {
-    const p = pending.payload;
     return (
       <Shell umpireName={umpireName}>
         <div className="rounded-2xl bg-amber-500/15 p-5 text-center">
           <CloudOff size={32} className="mx-auto text-amber-300" />
           <p className="mt-2 text-lg font-extrabold">Result saved on this phone</p>
-          <p className="mt-1 text-3xl font-black tabular-nums text-[#e4f14a]">
-            {p.scoreA}–{p.scoreB}
-          </p>
+          <p className="mt-1 text-3xl font-black tabular-nums text-[#e4f14a]">{resultHeadline(pending).score}</p>
+          {resultHeadline(pending).winner && <p className="mt-0.5 text-sm font-bold text-white">{resultHeadline(pending).winner} won</p>}
           <p className="mt-2 text-sm text-white/70">No connection right now. It will be sent automatically — keep this page open.</p>
           <p className="mt-3 flex items-center justify-center gap-2 text-xs text-white/50">
             <RefreshCw size={12} className="animate-spin" /> Trying again every few seconds
@@ -550,9 +555,8 @@ export default function UmpirePhonePage() {
         <div className="mb-5 rounded-2xl bg-emerald-500/15 p-5 text-center">
           <CheckCircle2 size={32} className="mx-auto text-emerald-300" />
           <p className="mt-2 text-lg font-extrabold">Result sent to the organizer</p>
-          <p className="mt-1 text-3xl font-black tabular-nums text-[#e4f14a]">
-            {sent.payload.scoreA}–{sent.payload.scoreB}
-          </p>
+          <p className="mt-1 text-3xl font-black tabular-nums text-[#e4f14a]">{resultHeadline(sent).score}</p>
+          {resultHeadline(sent).winner && <p className="mt-0.5 text-sm font-bold text-white">{resultHeadline(sent).winner} won</p>}
           <p className="mt-1 text-sm text-white/70">Signed by {sent.payload.signerName}</p>
           <button type="button" onClick={() => setSent(null)} className={`mt-4 min-h-12 w-full rounded-xl bg-white px-4 text-sm font-bold text-ink-900 ${btn}`}>
             {info?.match ? 'Next match is ready →' : 'Done'}

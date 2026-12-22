@@ -39,6 +39,18 @@ export function winnerSigners(setup, winner) {
   return names.slice(0, count);
 }
 
+// "11–1 · Maria & Jose won": the bigger score first and the winner's first
+// names, so the umpire reads the result the way they'd say it out loud.
+export function resultHeadline(entry) {
+  const a = Number(entry?.payload?.scoreA) || 0;
+  const b = Number(entry?.payload?.scoreB) || 0;
+  const t = entry?.teams?.[a >= b ? 'A' : 'B'] || {};
+  const players = (t.players || []).map((p) => String(p || '').trim().split(/\s+/)[0]).filter(Boolean);
+  const winner = players.length ? players.join(' & ') : (t.name || '').trim();
+  const score = `${Math.max(a, b)}–${Math.min(a, b)}`;
+  return { winner, score, text: winner ? `${winner} won ${score}` : score };
+}
+
 // A result waiting to reach the server, kept in localStorage so a phone that
 // lost wifi at the end of a game keeps retrying (and a reload doesn't lose
 // the signature).

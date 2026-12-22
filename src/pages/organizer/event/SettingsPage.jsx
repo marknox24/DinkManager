@@ -502,7 +502,8 @@ export default function SettingsPage() {
                             {event.plan !== 'free' && <span className="ml-1.5 font-normal text-ink-500">₱{PLAN_LIMITS[event.plan].price}</span>}
                           </div>
                           <div className="mt-0.5 text-xs text-ink-500">
-                            {event.entitlement_categories ?? 'Unlimited'} categories · {event.entitlement_players_per_category} players/cat · {event.entitlement_courts} courts ·{' '}
+                            {event.entitlement_categories ?? 'Unlimited'} {event.entitlement_categories === 1 ? 'category' : 'categories'} · {event.entitlement_players_per_category} players or teams each ·{' '}
+                            {event.entitlement_courts} {event.entitlement_courts === 1 ? 'court' : 'courts'} ·{' '}
                             {event.entitlement_csv_import ? 'Excel import' : 'No Excel import'}
                           </div>
                           <div className="mt-1.5 text-xs font-semibold">

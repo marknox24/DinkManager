@@ -5,6 +5,7 @@ import { inputClass } from '../ui/FormField';
 import { useToast } from '../../context/ToastContext';
 import { drawBrackets, drawTimings, flattenDrawOrder, suggestBracketCount } from '../../utils/randomizer';
 import { exportPng } from '../../utils/exportImage';
+import { isKnockoutFormat } from '../../utils/formats';
 
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -43,7 +44,10 @@ const BRACKET_COLORS = [
 // drawBrackets rather than re-chosen here.
 export default function RandomizerModal({ category, registrations, hasExistingBrackets, allowSameClub, onConfirm, onClose }) {
   const { pushToast } = useToast();
-  const [numBrackets, setNumBrackets] = useState(suggestBracketCount(registrations.length));
+  // A knockout (Single or Double Elimination) is normally one bracket for the
+  // whole category; splitting it into groups only makes sense for round robin.
+  const knockout = isKnockoutFormat(category?.format);
+  const [numBrackets, setNumBrackets] = useState(knockout ? 1 : suggestBracketCount(registrations.length));
   const [phase, setPhase] = useState('config'); // config | shuffling | drawing | complete | result
   const [pool, setPool] = useState(registrations);
   const [placed, setPlaced] = useState([]); // [{reg, letter}]
@@ -197,6 +201,13 @@ export default function RandomizerModal({ category, registrations, hasExistingBr
                   className={`${inputClass} max-w-[140px]`}
                 />
                 <p className="mt-1 text-[11px] text-ink-400">~{Math.round(registrations.length / numBrackets)} teams per bracket</p>
+                {knockout && (
+                  <p className={`mt-1.5 text-xs ${numBrackets > 1 ? 'font-semibold text-amber-700' : 'text-ink-500'}`}>
+                    {numBrackets > 1
+                      ? `${category.format} usually uses 1 bracket for everyone. ${numBrackets} brackets means ${numBrackets} separate knockouts, each with its own champion.`
+                      : `${category.format}: all ${registrations.length} teams go in one bracket. Keep this at 1 unless you want separate knockouts.`}
+                  </p>
+                )}
               </div>
               <button
                 onClick={runLiveDraw}

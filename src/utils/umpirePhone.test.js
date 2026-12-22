@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { umpireBracketsToAdvance, isOfflineError, liveScoreLabel, liveSnapshot, medicalMinutesFor, mergeHelpRequests, phoneSignal, onDeckKey, onDeckTitle, snapshotKey, submitOutcome, unseenOnDeck, winnerSigners } from './umpirePhone.js';
+import { umpireBracketsToAdvance, isOfflineError, liveScoreLabel, liveSnapshot, medicalMinutesFor, mergeHelpRequests, phoneSignal, onDeckKey, onDeckTitle, snapshotKey, submitOutcome, unseenOnDeck, winnerSigners, resultHeadline } from './umpirePhone.js';
 import { replay } from './liveScoring.js';
 
 const setup = {
@@ -206,4 +206,12 @@ test('phone results move their knockout bracket on once, catching up on old ones
   ];
   assert.deepEqual(umpireBracketsToAdvance(rows, new Set(), ko), { matchIds: ['m1', 'm2'], bracketIds: ['b1'] });
   assert.deepEqual(umpireBracketsToAdvance(rows, new Set(['m1', 'm2']), ko), { matchIds: [], bracketIds: [] });
+});
+
+test('resultHeadline: winner first, short names, either side', () => {
+  const teams = { A: { name: 'Gina Sy & Hugo Ong', players: ['Gina Sy', 'Hugo Ong'] }, B: { name: 'Maria Santos & Jose Reyes', players: ['Maria Santos', 'Jose Reyes'] } };
+  assert.deepEqual(resultHeadline({ payload: { scoreA: 1, scoreB: 11 }, teams }), { winner: 'Maria & Jose', score: '11–1', text: 'Maria & Jose won 11–1' });
+  assert.equal(resultHeadline({ payload: { scoreA: 11, scoreB: 9 }, teams }).text, 'Gina & Hugo won 11–9');
+  assert.equal(resultHeadline({ payload: { scoreA: 11, scoreB: 0 }, teams: { A: { name: 'Solo', players: [] } } }).text, 'Solo won 11–0');
+  assert.equal(resultHeadline({ payload: { scoreA: 3, scoreB: 11 } }).text, '11–3');
 });

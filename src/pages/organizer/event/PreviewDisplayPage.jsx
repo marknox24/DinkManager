@@ -32,13 +32,14 @@ import SponsorMarquee from '../../../components/organizer/SponsorMarquee';
 import { usePagedItems } from '../../../hooks/usePagedItems';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { formatDuration } from '../../../utils/format';
+import { isKnockoutFormat } from '../../../utils/formats';
 import { usableCourts } from '../../../utils/courts';
 import { matchResultLabel, teamLabel } from '../../../utils/match';
 import { applyManualOrder, hasManualOrder, rankWithWithdrawn } from '../../../utils/standings';
 import { matchLevelLabel } from '../../../data/playoffApi';
 import { categoryLadder } from '../../../utils/playoffLadder';
 import { bracketTreeApplies, buildBracketTreesForCategory, treeHasRealMatch } from '../../../utils/bracketTree';
-import BracketTreeView from '../../../components/brackets/BracketTreeView';
+import BracketTreeSlides from '../../../components/brackets/BracketTreeSlides';
 import { PartnerReveal, usePartnerDraw } from '../../../components/brackets/PartnerRevealView';
 import { revealDurationMs } from '../../../utils/partnerDraw';
 import { podiumFromStandings, podiumFromTree } from '../../../utils/podium';
@@ -733,7 +734,7 @@ export default function PreviewDisplayPage() {
                 <span className="font-display text-sm font-extrabold text-ink-900">{tree.title}</span>
               </div>
               <div className="flex min-h-0 flex-1 items-center justify-center p-2 sm:p-3">
-                <BracketTreeView tree={tree} fullNames />
+                <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} />
               </div>
             </div>
           ))}
@@ -759,7 +760,11 @@ export default function PreviewDisplayPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:min-h-0 lg:flex-1 lg:auto-rows-min lg:overflow-y-auto xl:grid-cols-2">
-              {bracketsPage.map(({ bracket, ranked }) => (
+              {/* A knockout's W–L table ranks teams by record, not by how far
+                  they got (a Lower bracket winner would sit above the runner-up),
+                  so phones get the tree alone — as the TV already does. Before
+                  Round 1 exists there's no tree yet, so the team list stays. */}
+              {!(isKnockoutFormat(category?.format) && categoryTrees.length > 0) && bracketsPage.map(({ bracket, ranked }) => (
                 <div key={bracket.id} className={`flex flex-col overflow-hidden lg:min-h-0 ${cardClass}`}>
                   <div className="flex shrink-0 items-center justify-between border-b border-ink-100/70 px-4 py-3 sm:px-5 sm:py-3.5">
                     <span className="font-display text-base font-extrabold text-ink-900">Bracket {bracket.letter}</span>
@@ -825,7 +830,7 @@ export default function PreviewDisplayPage() {
                     <span className="font-display text-base font-extrabold text-ink-900">{tree.title}</span>
                   </div>
                   <div className="p-3 sm:p-4">
-                    <BracketTreeView tree={tree} fullNames />
+                    <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} />
                   </div>
                 </div>
               ))}
@@ -838,7 +843,7 @@ export default function PreviewDisplayPage() {
                   <span className="font-display text-base font-extrabold text-ink-900">{tree.title}</span>
                 </div>
                 <div className="p-3 sm:p-4">
-                  <BracketTreeView tree={tree} fullNames />
+                  <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} />
                 </div>
               </div>
             ))}

@@ -471,8 +471,10 @@ export default function MatchListPage() {
       const set = setsOn ? bracketSetOf(activeCategory, m.bracket_letter, letters, event) : 0;
       // Double Elimination plays a winners and a losers round at the same
       // time (same round_number): each gets its own card, winners first.
-      const side = isLowerSide(m.elim_side) ? 1 : 0;
-      const key = setsOn ? `${set}:${r}` : m.elim_side ? `${r}:${side ? 'L' : 'W'}` : r;
+      // The split style's Upper 3rd place match shares the Upper Final's
+      // round; it gets its own card between the Upper and Lower ones.
+      const side = isLowerSide(m.elim_side) ? 1 : m.elim_side === 'upper_third' ? 0.5 : 0;
+      const key = setsOn ? `${set}:${r}` : m.elim_side ? `${r}:${side === 1 ? 'L' : side ? 'T' : 'W'}` : r;
       if (!grouped.has(key)) grouped.set(key, { key, set, round: r, side, setLetters: sets[set]?.letters ?? null, matches: [] });
       grouped.get(key).matches.push(m);
     });
@@ -1210,7 +1212,9 @@ export default function MatchListPage() {
                             .join(', then ')}.`
                         : 'Matches are coded per bracket (A1, B1, A2, ...) and alternate across brackets round by round.'
                       : isDoubleElimination(activeCategory.format)
-                        ? 'Seeded by draw order (1 v 16, 8 v 9 ...); byes go to the top seeds. Every next match, in the winners and the losers bracket, is added here as results come in. Everyone is out after two losses.'
+                        ? activeCategory.elim_style === 'split'
+                          ? `Round 1 places every team: seed 1 plays the first seed of the bottom half (1 v 5 with 8 teams), and so on. Winners go to the Upper bracket for the title, losers to the Lower bracket for ${activeCategory.elim_lower_prize || 'its own prize'}. Every next match is added here as results come in.`
+                          : 'Seeded by draw order: top seeds meet as late as possible, and byes go to the top seeds. Every next match, in the Upper and the Lower bracket, is added here as results come in. Everyone is out after two losses.'
                         : 'Later rounds are played from the Brackets page once Round 1 results are in.'}
                   </p>
                   <button

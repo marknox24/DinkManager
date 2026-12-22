@@ -58,7 +58,9 @@ export default function StartMatchModal({
   const defaultCourt = () => {
     if (bracketCourt != null) return ownCourtBusy ? '' : String(bracketCourt);
     const first = suggestedCourts ? availableCourts.find((c) => suggestedCourts.includes(c)) : null;
-    return first ? String(first) : '';
+    if (first) return String(first);
+    // Only one court free: there's nothing to choose.
+    return availableCourts.length === 1 ? String(availableCourts[0]) : '';
   };
   const [court, setCourt] = useState(defaultCourt);
   // Opened right after switching category, the bracket's court plan may land

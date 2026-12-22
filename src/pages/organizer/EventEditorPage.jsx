@@ -603,8 +603,9 @@ export default function EventEditorPage() {
                     <div className="min-w-0 leading-tight">
                       <div className="text-sm font-bold text-ink-800">{(PLAN_LIMITS[event.plan] ?? PLAN_LIMITS.free).label}</div>
                       <div className="text-xs text-ink-500">
-                        Up to {event.entitlement_categories ?? 'unlimited'} categories &middot; {event.entitlement_players_per_category} players/cat &middot;{' '}
-                        {event.entitlement_courts} courts
+                        Up to {event.entitlement_categories ?? 'unlimited'} {event.entitlement_categories === 1 ? 'category' : 'categories'} &middot;{' '}
+                        {event.entitlement_players_per_category} players or teams each &middot; {event.entitlement_courts}{' '}
+                        {event.entitlement_courts === 1 ? 'court' : 'courts'}
                       </div>
                     </div>
                   </div>
@@ -1019,6 +1020,27 @@ export default function EventEditorPage() {
           {step === 5 && (
             <>
               <StepHeader title="Player registration" subtitle="What players fill in after picking a category" />
+              <p className="mb-3 text-xs text-ink-500">Every player gives their name and phone number. Choose what else to ask:</p>
+              {[
+                {
+                  key: 'require_email',
+                  title: 'Ask for an email address',
+                  body: 'Needed so players can get updates by email. Turn off if many of your players have no email.',
+                },
+                {
+                  key: 'require_id_photo',
+                  title: 'Ask for an ID photo of each player',
+                  body: 'Players upload a photo of an ID so you can confirm who they are. Turn off for friendly or club events.',
+                },
+              ].map((row) => (
+                <div key={row.key} className="mb-3 flex items-center justify-between gap-4 rounded-xl bg-ink-50 px-4 py-3">
+                  <div>
+                    <div className="text-sm font-semibold text-ink-800">{row.title}</div>
+                    <div className="text-xs text-ink-500">{row.body}</div>
+                  </div>
+                  <Switch checked={event[row.key] !== false} onChange={(on) => saveField({ [row.key]: on })} />
+                </div>
+              ))}
               <div className="mb-6 flex items-center justify-between gap-4 rounded-xl bg-ink-50 px-4 py-3">
                 <div>
                   <div className="text-sm font-semibold text-ink-800">Require a Facebook or social media profile</div>
@@ -1040,6 +1062,13 @@ export default function EventEditorPage() {
                   <Plus size={13} /> Add question
                 </button>
               </div>
+              <p className="mt-4 text-xs text-ink-500">
+                T-shirt sizes and shirt photos are in{' '}
+                <Link to={`/events/${eventId}/settings`} className="font-semibold text-brand-700 hover:underline">
+                  Settings → Registration
+                </Link>
+                .
+              </p>
             </>
           )}
 

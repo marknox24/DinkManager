@@ -520,6 +520,10 @@ export default function PublicEventPage() {
         }
       : null;
 
+  // When every category is full (or closed), "Register now" would promise a
+  // spot that isn't there; the cards below offer the waiting list instead.
+  const registerLabel = event.status === 'finished' ? 'View categories' : allWaitlisted ? 'Join waiting list' : 'Register now';
+
   const prizeCount = categories.filter((c) => c.prize_champion).length;
 
   const facts = [
@@ -600,7 +604,7 @@ export default function PublicEventPage() {
                 <QrCode size={14} /> QR code
               </button>
               <a href="#divisions" className="rounded-full bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700">
-                {event.status === 'finished' ? 'View categories' : 'Register now'}
+                {registerLabel}
               </a>
               {mySavedRegs.length > 0 && (
                 <Link
@@ -815,7 +819,7 @@ export default function PublicEventPage() {
         }`}
       >
         <a href="#divisions" tabIndex={categoriesInView ? -1 : undefined} className="block rounded-full bg-brand-600 px-5 py-2.5 text-center text-sm font-bold text-white shadow-sm transition hover:bg-brand-700">
-          {event.status === 'finished' ? 'View categories' : 'Register now'}
+          {registerLabel}
         </a>
       </div>
 

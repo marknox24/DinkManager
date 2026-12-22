@@ -280,12 +280,16 @@ function SideTitle({ children, density }) {
 // bracket underneath — the classic layout. Wider than a Single Elimination
 // tree (the losers side has twice the rounds), so it scrolls sideways
 // rather than squeezing boxes past legibility.
-function DoubleEliminationTree({ tree, fullNames }) {
+// `side` ('upper' | 'lower') draws just one half, for screens that show the
+// two brackets one at a time (BracketTreeSlides); leave it out for both.
+function DoubleEliminationTree({ tree, fullNames, side }) {
   // Always show match codes here: placeholders point at them ("Loser of A5").
   // Showing the code line costs ~22px a box, so the slot grows to fit it.
   const base = densityFor(tree);
   const density = { ...base, showHeader: true, bothPlayers: true, matchH: base.showHeader ? base.matchH : base.matchH + 22 };
-  if (tree.style === 'split') return <SplitTree tree={tree} density={density} fullNames={fullNames} />;
+  if (tree.style === 'split') return <SplitTree tree={tree} density={density} fullNames={fullNames} side={side} />;
+  const showUpper = side !== 'lower';
+  const showLower = side !== 'upper' && tree.losers.length > 0;
   const finals = (
     <div className="ml-4 flex shrink-0 flex-col justify-center gap-4 self-center" style={{ width: fullNames ? 200 : 160 }}>
       {tree.finals.map((f) => (
@@ -305,12 +309,14 @@ function DoubleEliminationTree({ tree, fullNames }) {
   return (
     <div className="w-full overflow-x-auto pb-2">
       <div className="flex min-w-full flex-col gap-6 px-1 pt-1">
-        <div>
-          <SideTitle density={density}>Upper bracket</SideTitle>
-          <SideColumns rounds={tree.rounds} density={density} fullNames={fullNames} trailing={finals} />
-        </div>
-        {tree.losers.length > 0 && (
-          <div className="border-t border-ink-100 pt-4">
+        {showUpper && (
+          <div>
+            <SideTitle density={density}>Upper bracket</SideTitle>
+            <SideColumns rounds={tree.rounds} density={density} fullNames={fullNames} trailing={finals} />
+          </div>
+        )}
+        {showLower && (
+          <div className={showUpper ? 'border-t border-ink-100 pt-4' : ''}>
             <SideTitle density={density}>
               Lower bracket <span className="ml-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-amber-700 ring-1 ring-amber-200">1 life left</span>
             </SideTitle>
@@ -339,7 +345,14 @@ function ChampionTile({ label, name, density, tone = 'amber' }) {
 // Split Double Elimination: the placement round first, then who it sent where
 // (once it's all in), then the Upper bracket (title, optional 3rd place) and
 // the Lower bracket (its own prize), each a plain knockout tree.
-function SplitTree({ tree, density, fullNames }) {
+// With `side`, the upper slide carries the placement round (just the
+// who-went-where strip once it's all played) and the Upper tree; the lower
+// slide carries only the Lower tree.
+function SplitTree({ tree, density, fullNames, side }) {
+  const showUpper = side !== 'lower';
+  const showLower = side !== 'upper' && tree.losers.length > 0;
+  const showPlacement = showUpper && tree.placement.length > 0 && !(side === 'upper' && tree.placementResults);
+  const showResults = showUpper && Boolean(tree.placementResults);
   const upperTrailing = (
     <div className="flex shrink-0 flex-col gap-4 self-center">
       <ChampionTile label="Champion" name={tree.champion} density={density} />
@@ -354,7 +367,7 @@ function SplitTree({ tree, density, fullNames }) {
   return (
     <div className="w-full overflow-x-auto pb-2">
       <div className="flex min-w-full flex-col gap-6 px-1 pt-1">
-        {tree.placement.length > 0 && (
+        {showPlacement && (
           <div>
             <SideTitle density={density}>Placement round</SideTitle>
             <div className="flex flex-wrap gap-3">
@@ -369,7 +382,7 @@ function SplitTree({ tree, density, fullNames }) {
             <p className="mt-2 px-1 text-xs text-ink-500">Winners go to the Upper bracket, losers to the Lower bracket.</p>
           </div>
         )}
-        {tree.placementResults && (
+        {showResults && (
           <div className="grid gap-2 sm:grid-cols-2" aria-label="Placement results">
             {[
               ['Upper bracket', tree.placementResults.upper, 'bg-emerald-50 ring-emerald-200 text-emerald-800'],
@@ -390,14 +403,14 @@ function SplitTree({ tree, density, fullNames }) {
             ))}
           </div>
         )}
-        {tree.rounds.length > 0 && (
-          <div className="border-t border-ink-100 pt-4">
+        {showUpper && tree.rounds.length > 0 && (
+          <div className={showPlacement || showResults ? 'border-t border-ink-100 pt-4' : ''}>
             <SideTitle density={density}>Upper bracket · for the title</SideTitle>
             <SideColumns rounds={tree.rounds} density={density} fullNames={fullNames} trailing={upperTrailing} />
           </div>
         )}
-        {tree.losers.length > 0 && (
-          <div className="border-t border-ink-100 pt-4">
+        {showLower && (
+          <div className={showUpper ? 'border-t border-ink-100 pt-4' : ''}>
             <SideTitle density={density}>Lower bracket · {tree.lowerPrize}</SideTitle>
             <SideColumns
               rounds={tree.losers}
@@ -412,9 +425,9 @@ function SplitTree({ tree, density, fullNames }) {
   );
 }
 
-export default function BracketTreeView({ tree, fullNames = false }) {
+export default function BracketTreeView({ tree, fullNames = false, side }) {
   if (tree.key === 'PO') return <PlayoffLadderView tree={tree} />;
-  if (tree.kind === 'double') return <DoubleEliminationTree tree={tree} fullNames={fullNames} />;
+  if (tree.kind === 'double') return <DoubleEliminationTree tree={tree} fullNames={fullNames} side={side} />;
 
   const density = densityFor(tree);
   const round1Count = tree.rounds[0]?.matches.length || 1;

@@ -2,14 +2,27 @@
 // way of marking one) shows a red asterisk so required fields stand out at a
 // glance. `error` replaces the hint with a red message; pair it with
 // `invalidInputClass` on the input so the field itself is highlighted too.
+import { Children, cloneElement, isValidElement, useId } from 'react';
+import Select from './Select';
+
+// When the field holds one plain input, select or textarea, the label is tied
+// to it (htmlFor/id), so tapping the label focuses the box, screen readers
+// read the label, and phones can match the field for autofill.
+const LINKABLE = new Set(['input', 'select', 'textarea', Select]);
+
 export default function FormField({ label, children, hint, error, required = false, className = '' }) {
   const starred = typeof label === 'string' && / \*$/.test(label);
   const text = starred ? label.replace(/ \*$/, '') : label;
   const showStar = required || starred;
+  const autoId = useId();
+  const only = Children.count(children) === 1 && isValidElement(children) ? children : null;
+  const linkable = only && LINKABLE.has(only.type) && only.props.type !== 'file' && only.props.type !== 'checkbox' && only.props.type !== 'radio';
+  const fieldId = linkable ? only.props.id || autoId : undefined;
+  const field = linkable && !only.props.id ? cloneElement(only, { id: fieldId }) : children;
   return (
     <div className={`flex flex-col gap-1.5 ${className}`} data-invalid={error ? 'true' : undefined}>
       {label && (
-        <label className={`text-xs font-bold uppercase tracking-wide transition-colors duration-150 ${error ? 'text-rose-600' : 'text-ink-500'}`}>
+        <label htmlFor={fieldId} className={`text-xs font-bold uppercase tracking-wide transition-colors duration-150 ${error ? 'text-rose-600' : 'text-ink-500'}`}>
           {text}
           {showStar && (
             <>
@@ -22,7 +35,7 @@ export default function FormField({ label, children, hint, error, required = fal
           )}
         </label>
       )}
-      {children}
+      {field}
       {error ? (
         <p role="alert" className="text-[11px] font-semibold text-rose-600">
           {error}

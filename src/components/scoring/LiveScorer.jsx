@@ -250,7 +250,7 @@ export default function LiveScorer({ title, setup, state, stats, actions, onUndo
             {Math.max(state.score.A, state.score.B)}–{Math.min(state.score.A, state.score.B)}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-[14px] font-extrabold text-white">
-            <Trophy size={16} className="shrink-0 text-[#e4f14a]" /> <span className="truncate">{teamLabel(setup, state.winner)} wins</span>
+            <Trophy size={16} className="shrink-0 text-[#e4f14a]" /> <span className="truncate">{teamLabel(setup, state.winner)} {setup.type === 'singles' ? 'wins' : 'win'}</span>
           </span>
         </div>
       ) : (
