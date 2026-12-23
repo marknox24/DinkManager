@@ -67,6 +67,7 @@ import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/play
 import { PLAN_LIMITS } from '../../../data/plans';
 import Select from '../../../components/ui/Select';
 import { formatRating, ratingBands, ratingOf } from '../../../utils/partnerDraw';
+import { levelsOf, playerLevel, toneFor } from '../../../utils/partnerLevels';
 import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 
 // Lazy: both pull in xlsx/jspdf (via utils/excel.js and utils/pdf.js), which
@@ -136,14 +137,27 @@ function CategorySection({
   const randomPartner = Boolean(cat.random_partner);
   const [ratingSort, setRatingSort] = useState(false);
   const [band, setBand] = useState('all');
+  // Skill levels (Category editor → Random partner): a coloured tag on each
+  // player and a filter, so the organizer sees who plays at which level.
+  const levels = useMemo(() => (randomPartner ? levelsOf(cat) : []), [randomPartner, cat]);
+  const [levelFilter, setLevelFilter] = useState('all');
+  const levelCounts = useMemo(() => {
+    const counts = new Map();
+    for (const r of catRegs) {
+      const key = playerLevel(r, levels) ?? '';
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [catRegs, levels]);
   const partnerName = useMemo(() => new Map(catRegs.map((r) => [r.id, r.player_name])), [catRegs]);
   const bands = useMemo(() => (randomPartner ? ratingBands(catRegs).map(([k]) => k) : []), [randomPartner, catRegs]);
   const shownRegs = useMemo(() => {
     if (!randomPartner) return visibleRegs;
     let list = band === 'all' ? visibleRegs : visibleRegs.filter((r) => ratingBands([r])[0][0] === band);
+    if (levels.length && levelFilter !== 'all') list = list.filter((r) => (playerLevel(r, levels) ?? '') === levelFilter);
     if (ratingSort) list = [...list].sort((a, b) => (ratingOf(b) ?? -1) - (ratingOf(a) ?? -1));
     return list;
-  }, [randomPartner, visibleRegs, band, ratingSort]);
+  }, [randomPartner, visibleRegs, band, ratingSort, levels, levelFilter]);
   const pairedCount = randomPartner ? catRegs.filter((r) => r.partner_order != null).length : 0;
   return (
     <div className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-sm">
@@ -199,6 +213,25 @@ function CategorySection({
       </div>
       {randomPartner && !isCollapsed && catRegs.length > 1 && (
         <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-2 text-xs sm:px-5">
+          {levels.length > 0 && (
+            <>
+              <span className="font-semibold text-ink-500">Level</span>
+              <Select
+                value={levelFilter}
+                onChange={(e) => setLevelFilter(e.target.value)}
+                className="h-8 rounded-full border border-ink-200 bg-white pl-3 text-xs font-semibold text-ink-700 focus:border-brand-400 focus:outline-none"
+                aria-label="Show one skill level"
+              >
+                <option value="all">All levels ({catRegs.length})</option>
+                {levels.map((l) => (
+                  <option key={l.name} value={l.name}>
+                    {l.name} ({levelCounts.get(l.name) || 0})
+                  </option>
+                ))}
+                {levelCounts.get('') > 0 && <option value="">No level yet ({levelCounts.get('')})</option>}
+              </Select>
+            </>
+          )}
           <span className="font-semibold text-ink-500">Rating</span>
           <Select value={band} onChange={(e) => setBand(e.target.value)} className="h-8 rounded-full border border-ink-200 bg-white pl-3 text-xs font-semibold text-ink-700 focus:border-brand-400 focus:outline-none" aria-label="Show rating band">
             <option value="all">All ratings</option>
@@ -349,6 +382,9 @@ function CategorySection({
                               {r.player_name}
                               {r.player2_name ? ` & ${r.player2_name}` : ''}
                             </span>
+                            {levels.length > 0 && (
+                              <LevelChip levels={levels} name={playerLevel(r, levels)} />
+                            )}
                             {randomPartner && ratingOf(r) != null && (
                               <span className="rounded-full bg-ink-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-ink-600" title="Rating">
                                 {formatRating(r.player_rating)}
@@ -975,5 +1011,22 @@ export default function RegistrationsPage() {
         />
       )}
     </EventWorkspaceLayout>
+  );
+}
+
+// A random partner player's skill level: the level's colour dot plus its
+// name (colour is never the only cue). Amber "No level" when they have none.
+function LevelChip({ levels, name }) {
+  const tone = toneFor(levels, name);
+  return (
+    <span
+      title="Skill level"
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${
+        name ? tone.chip : 'bg-amber-50 text-amber-700 ring-amber-200'
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${name ? tone.dot : 'bg-amber-500'}`} aria-hidden="true" />
+      {name || 'No level'}
+    </span>
   );
 }

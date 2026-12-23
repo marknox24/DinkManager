@@ -78,14 +78,16 @@ export function singleEliminationShape(teamCount, { thirdPlace = false } = {}) {
 // Final, so with the reset on the total is the longest the category can run.
 //
 // Split after Round 1 (style 'split'): a placement round, then an Upper and a
-// Lower knockout that never cross. Needs 4 teams; the 3rd place match is the
-// Upper bracket's.
-export function doubleEliminationShape(teamCount, { reset = true, style = 'classic', thirdPlace = false } = {}) {
+// Lower knockout, whose champions meet in a Grand Final (`grandFinal`, with
+// the reset when asked) — or, without one, never cross and the 3rd place
+// match is the Upper bracket's. Needs 4 teams.
+export function doubleEliminationShape(teamCount, { reset = true, style = 'classic', thirdPlace = false, grandFinal = false } = {}) {
   if (style === 'split') {
     if (!Number.isInteger(teamCount) || teamCount < SPLIT_MIN_TEAMS) {
       return { valid: false, error: `Split after Round 1 needs at least ${SPLIT_MIN_TEAMS} teams.`, totalMatches: 0, byeCount: 0, size: 0, hasReset: false };
     }
-    const structure = buildStructure(teamCount, { style: 'split', thirdPlace });
+    const opts = { style: 'split', thirdPlace, grandFinal: Boolean(grandFinal), reset: Boolean(grandFinal && reset) };
+    const structure = buildStructure(teamCount, opts);
     const real = structure.nodes.filter((n) => n.real);
     return {
       valid: true,
@@ -94,8 +96,8 @@ export function doubleEliminationShape(teamCount, { reset = true, style = 'class
       style: 'split',
       size: teamCount,
       byeCount: structure.nodes.filter((n) => n.aPresent !== n.bPresent).length,
-      hasReset: false,
-      totalMatches: expectedMatchCount(teamCount, { style: 'split', thirdPlace }),
+      hasReset: opts.reset,
+      totalMatches: expectedMatchCount(teamCount, opts),
       realMatches: real.length,
     };
   }

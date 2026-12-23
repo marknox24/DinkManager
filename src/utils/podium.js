@@ -37,12 +37,24 @@ function doubleEliminationPodium(tree) {
   return places(winnerName(decider), loserName(decider), third);
 }
 
-// Split Double Elimination: the Upper bracket decides the podium like a
-// Single Elimination tree (its own 3rd place match, or both semifinal losers),
-// and the Lower bracket's winner gets their own line under the organizer's
-// prize name. The lower line shows once that bracket is decided.
+// Split Double Elimination. With a Grand Final: its winner (or the reset's)
+// is Champion, its loser 1st runner-up, and the Upper Final's loser 2nd
+// runner-up (they lost only to the Upper champion). Without one, the Upper
+// bracket decides the podium like a Single Elimination tree (its own 3rd
+// place match, or both semifinal losers). Either way the Lower bracket's
+// winner gets their own line under the organizer's prize name, once that
+// bracket is decided.
 function splitPodium(tree) {
-  const list = knockoutPodium({ rounds: tree.rounds, thirdPlace: tree.thirdPlace });
+  let list;
+  if (tree.grandFinal) {
+    const decider = [...(tree.finals || [])].reverse().map((f) => f.match).find(decided);
+    if (!decider) return null;
+    const upperFinal = tree.rounds?.at(-1)?.matches?.[0];
+    const third = decided(upperFinal) ? { names: [loserName(upperFinal)] } : { names: [], pending: false };
+    list = places(winnerName(decider), loserName(decider), third);
+  } else {
+    list = knockoutPodium({ rounds: tree.rounds, thirdPlace: tree.thirdPlace });
+  }
   if (!list) return null;
   const lowerFinal = tree.losers?.at(-1)?.matches?.[0];
   if (tree.lowerChampion) list.push({ place: 4, label: tree.lowerPrize, names: [tree.lowerChampion] });

@@ -62,10 +62,11 @@ export function seedOrder(size) {
 // Total matches a bracket of `teamCount` produces: every team but the
 // champion loses twice, the champion at most once — 2n - 2, plus the reset
 // match when it is played.
-export function expectedMatchCount(teamCount, { reset = false, style = CLASSIC, thirdPlace = false } = {}) {
+export function expectedMatchCount(teamCount, { reset = false, style = CLASSIC, thirdPlace = false, grandFinal = false } = {}) {
   if (style === SPLIT) {
     if (teamCount < SPLIT_MIN_TEAMS) return 0;
-    return splitStructure(teamCount, { thirdPlace }).nodes.filter((n) => n.real).length;
+    // The reset (Grand Final 2) only counts when asked, as in Classic.
+    return splitStructure(teamCount, { thirdPlace, grandFinal, reset }).nodes.filter((n) => n.real).length;
   }
   if (teamCount < 2) return 0;
   return 2 * teamCount - 2 + (reset ? 1 : 0);
@@ -73,8 +74,11 @@ export function expectedMatchCount(teamCount, { reset = false, style = CLASSIC, 
 
 // Bracket styles (categories.elim_style). Classic: losers drop into the
 // lower bracket and can still win it all. Split: Round 1 (the placement
-// round) only sorts teams — winners play the Upper bracket for the title,
-// losers play the Lower bracket for its own prize, and nobody crosses back.
+// round) only sorts teams — winners play the Upper bracket, losers the Lower
+// bracket (with its own prize). By default the two champions then meet in a
+// Grand Final (categories.elim_split_grand_final), with the same optional
+// reset as Classic (elim_grand_final_reset); turned off, nobody crosses back
+// and the Upper champion takes the title.
 export const CLASSIC = 'classic';
 export const SPLIT = 'split';
 export const SPLIT_MIN_TEAMS = 4;
@@ -101,8 +105,8 @@ const SIDE_RANK = {
 // that are actually played (both sides have someone), and `codeNumber` their
 // match number; a spot with one empty side is a bye (its other side walks
 // through), one with two empty sides is nothing at all.
-export function buildStructure(teamCount, { reset = true, style = CLASSIC, thirdPlace = false } = {}) {
-  if (style === SPLIT) return splitStructure(teamCount, { thirdPlace });
+export function buildStructure(teamCount, { reset = true, style = CLASSIC, thirdPlace = false, grandFinal = false } = {}) {
+  if (style === SPLIT) return splitStructure(teamCount, { thirdPlace, grandFinal, reset });
   const size = bracketSize(teamCount);
   const k = Math.log2(size);
   const nodes = [];
@@ -195,10 +199,13 @@ function markPresent(sorted, byId, teamCount) {
 // bye straight into the Upper bracket. Then two single-elimination trees:
 // Upper over the placement winners (and the bye), Lower over the placement
 // losers, each with byes for its top entrants. Upper and Lower rounds run
-// side by side in play order. Optional Upper 3rd place match.
+// side by side in play order. Then either a Grand Final between the two
+// champions (with an optional reset, played only if the Lower champion wins
+// the first one) or, without it, an optional Upper 3rd place match — with a
+// Grand Final the Upper Final's loser is already 3rd, so there is none.
 const NOBODY = { seed: Number.MAX_SAFE_INTEGER };
 
-function splitStructure(teamCount, { thirdPlace = false } = {}) {
+function splitStructure(teamCount, { thirdPlace = false, grandFinal = false, reset = false } = {}) {
   const nodes = [];
   const byId = new Map();
   const add = (node) => {
@@ -239,17 +246,29 @@ function splitStructure(teamCount, { thirdPlace = false } = {}) {
   };
   const upperRounds = tree('U', upperEntrants, 'upper');
   const lowerRounds = tree('B', lowerEntrants, 'lower');
-  if (thirdPlace && upperRounds >= 2) {
+  const hasGrandFinal = Boolean(grandFinal && upperRounds && lowerRounds);
+  const hasThird = Boolean(!hasGrandFinal && thirdPlace && upperRounds >= 2);
+  if (hasThird) {
     const semi = upperRounds - 1;
     add({ id: 'U3RD', side: 'upper_third', round: upperRounds, index: 0, order: upperRounds + 1, a: { loser: `U${semi}-0` }, b: { loser: `U${semi}-1` } });
+  }
+  if (hasGrandFinal) {
+    // After both finals: the Upper champion is side a, the Lower champion
+    // side b (the reset check below relies on that, as in Classic).
+    const finalOrder = Math.max(upperRounds, lowerRounds) + 2;
+    const upperChampion = { winner: `U${upperRounds}-0` };
+    const lowerChampion = { winner: `B${lowerRounds}-0` };
+    add({ id: 'GF', side: 'grand_final', round: 1, index: 0, order: finalOrder, a: upperChampion, b: lowerChampion });
+    if (reset) add({ id: 'GF2', side: 'grand_final_reset', round: 2, index: 0, order: finalOrder + 1, a: upperChampion, b: lowerChampion, conditional: true });
   }
   const sorted = [...nodes].sort((x, y) => x.order - y.order || SIDE_RANK[x.side] - SIDE_RANK[y.side] || x.index - y.index);
   markPresent(sorted, byId, teamCount);
   return {
     style: SPLIT,
     teamCount,
-    reset: false,
-    thirdPlace: Boolean(thirdPlace && upperRounds >= 2),
+    grandFinal: hasGrandFinal,
+    reset: Boolean(hasGrandFinal && reset),
+    thirdPlace: hasThird,
     nodes: sorted,
     byId,
     upperFinal: upperRounds ? `U${upperRounds}-0` : null,
@@ -316,7 +335,15 @@ const PENDING = { k: 'pending' };
 // its next spot so that match closes as a walkover, as in Single
 // Elimination). `ready` is every match that can be created right now.
 export function resolveBracket(meta, matches, teams = []) {
-  const structure = buildStructure(meta.seeds.length, { reset: meta.reset !== false, style: meta.style === SPLIT ? SPLIT : CLASSIC, thirdPlace: Boolean(meta.thirdPlace) });
+  // A split bracket drawn before the Grand Final existed has no grandFinal
+  // in its meta, and keeps the layout it was drawn with.
+  const split = meta.style === SPLIT;
+  const structure = buildStructure(meta.seeds.length, {
+    reset: split ? Boolean(meta.grandFinal && meta.reset) : meta.reset !== false,
+    style: split ? SPLIT : CLASSIC,
+    thirdPlace: Boolean(meta.thirdPlace),
+    grandFinal: split && meta.grandFinal === true,
+  });
   const withdrawnIds = new Set(teams.filter((t) => t.withdrawn_at).map((t) => t.id));
   const rowsByCode = new Map();
   for (const m of matches) {
@@ -403,6 +430,11 @@ export function resolveBracket(meta, matches, teams = []) {
   }
 
   const decidedWinner = (row) => (row && row.status === 'completed' && !isDoubleForfeit(row) ? row.winner_team_id : null);
+  // The Grand Final decides it, or the reset when that was needed.
+  const finalChampion = () => {
+    const resetSpot = spots.get('GF2');
+    return decidedWinner(resetSpot?.needed ? resetSpot.row : spots.get('GF')?.row);
+  };
   if (structure.style === SPLIT) {
     // A tree whose final is a bye (e.g. a double forfeit upstream) has its
     // champion walk through: take whoever comes out of the final spot.
@@ -411,12 +443,12 @@ export function resolveBracket(meta, matches, teams = []) {
       const o = out.get(id)?.winner;
       return o && o.k === 'team' ? o.id : null;
     };
-    return { structure, spots, out, ready, champion: outOf(structure.upperFinal), lowerChampion: outOf(structure.lowerFinal) };
+    const upperChampion = outOf(structure.upperFinal);
+    const lowerChampion = outOf(structure.lowerFinal);
+    const champion = structure.grandFinal ? finalChampion() : upperChampion;
+    return { structure, spots, out, ready, champion, upperChampion, lowerChampion };
   }
-  const gfSpot = spots.get('GF');
-  const resetSpot = spots.get('GF2');
-  const decidingRow = resetSpot?.needed ? resetSpot.row : gfSpot?.row;
-  const champion = decidedWinner(decidingRow);
+  const champion = finalChampion();
 
   return { structure, spots, out, ready, champion };
 }
@@ -424,10 +456,11 @@ export function resolveBracket(meta, matches, teams = []) {
 // Round 1 for a freshly drawn bracket: seeds are `teamIds` in draw order.
 // Returns the rows to insert (no bracket_id/match_code yet — see
 // toInsertRows) and which seeds got a bye.
-export function planRound1(teamIds, { reset = true, style = CLASSIC, thirdPlace = false } = {}) {
+export function planRound1(teamIds, { reset = true, style = CLASSIC, thirdPlace = false, grandFinal = false } = {}) {
   if (style === SPLIT) {
     if (teamIds.length < SPLIT_MIN_TEAMS) return { meta: null, ready: [], byeSeeds: [] };
-    const meta = { seeds: teamIds, reset: false, style: SPLIT, thirdPlace: Boolean(thirdPlace), size: teamIds.length };
+    const gf = Boolean(grandFinal);
+    const meta = { seeds: teamIds, reset: gf && Boolean(reset), grandFinal: gf, style: SPLIT, thirdPlace: !gf && Boolean(thirdPlace), size: teamIds.length };
     const { ready } = resolveBracket(meta, []);
     return { meta, ready, byeSeeds: teamIds.length % 2 === 1 ? [1] : [] };
   }
@@ -453,14 +486,14 @@ export function toInsertRows(ready, bracket) {
 
 // Every bracket of a category, Round 1: teams already in draw order, the
 // same input planSingleEliminationRound1 takes.
-export function planDoubleEliminationRound1(brackets, teams, { reset = true, style = CLASSIC, thirdPlace = false } = {}) {
+export function planDoubleEliminationRound1(brackets, teams, { reset = true, style = CLASSIC, thirdPlace = false, grandFinal = false } = {}) {
   const rows = [];
   const byes = [];
   for (const b of brackets) {
     const bracketTeams = teams.filter((t) => t.bracket_id === b.id);
     const { ready, byeSeeds } = planRound1(
       bracketTeams.map((t) => t.id),
-      { reset, style, thirdPlace }
+      { reset, style, thirdPlace, grandFinal }
     );
     rows.push(...toInsertRows(ready, b));
     for (const s of byeSeeds) byes.push({ bracket: b, team: bracketTeams[s - 1], seed: s });
@@ -476,7 +509,7 @@ export const DEFAULT_LOWER_PRIZE = 'Lower bracket champion';
 export function buildDoubleEliminationTree(letter, matches, teams = [], { lowerPrize } = {}) {
   const meta = readMeta(matches);
   if (!meta) return null;
-  const { structure, spots, out, champion, lowerChampion } = resolveBracket(meta, matches, teams);
+  const { structure, spots, out, champion, upperChampion, lowerChampion } = resolveBracket(meta, matches, teams);
   const teamsById = new Map(teams.map((t) => [t.id, t]));
   const nameOf = (id) => {
     const t = teamsById.get(id);
@@ -548,6 +581,27 @@ export function buildDoubleEliminationTree(letter, matches, teams = [], { lowerP
       }));
   };
 
+  // Grand Final, then Grand Final 2 — shown "only if needed" until the first
+  // one is decided.
+  const finalsList = () => {
+    const finals = [{ label: 'Grand Final', match: box(structure.byId.get('GF')) }];
+    const resetSpot = spots.get('GF2');
+    if (resetSpot && (resetSpot.needed || !resetSpot.decided)) {
+      const resetBox = resetSpot.needed
+        ? box(structure.byId.get('GF2'))
+        : {
+            key: `${letter}-GF2`,
+            matchCode: null,
+            teamA: { label: 'Played only if', isPlaceholder: true },
+            teamB: { label: 'the lower bracket champ wins', isPlaceholder: true },
+            winnerSide: null,
+            status: 'projected',
+          };
+      finals.push({ label: 'Grand Final 2 (if needed)', match: resetBox });
+    }
+    return finals;
+  };
+
   if (structure.style === SPLIT) {
     // Who the placement round sent where, once every placement match is in:
     // the moment to announce Upper and Lower before the trees fill in.
@@ -573,29 +627,19 @@ export function buildDoubleEliminationTree(letter, matches, teams = [], { lowerP
       placementResults,
       rounds: roundsOf(['upper', 'upper_final']),
       losers: roundsOf(['lower', 'lower_final']),
-      finals: [],
+      // With a Grand Final: the two bracket champions meet, so each tree
+      // ends in its winner going on, and the title is decided in `finals`.
+      grandFinal: Boolean(structure.grandFinal),
+      finals: structure.grandFinal ? finalsList() : [],
       thirdPlace: thirdNode && (thirdNode.aPresent || thirdNode.bPresent) ? box(thirdNode) : null,
       champion: champion ? nameOf(champion) : null,
+      upperChampion: upperChampion ? nameOf(upperChampion) : null,
       lowerChampion: lowerChampion ? nameOf(lowerChampion) : null,
       lowerPrize: (lowerPrize || '').trim() || DEFAULT_LOWER_PRIZE,
     };
   }
 
-  const finals = [{ label: 'Grand Final', match: box(structure.byId.get('GF')) }];
-  const resetSpot = spots.get('GF2');
-  if (resetSpot && (resetSpot.needed || !resetSpot.decided)) {
-    const resetBox = resetSpot.needed
-      ? box(structure.byId.get('GF2'))
-      : {
-          key: `${letter}-GF2`,
-          matchCode: null,
-          teamA: { label: 'Played only if', isPlaceholder: true },
-          teamB: { label: 'the lower bracket champ wins', isPlaceholder: true },
-          winnerSide: null,
-          status: 'projected',
-        };
-    finals.push({ label: 'Grand Final 2 (if needed)', match: resetBox });
-  }
+  const finals = finalsList();
 
   return {
     key: letter,

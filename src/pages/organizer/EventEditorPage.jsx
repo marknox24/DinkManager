@@ -321,6 +321,7 @@ export default function EventEditorPage() {
         ...('umpire_settings' in cat ? { umpire_settings: cat.umpire_settings || null } : {}),
         ...('elim_grand_final_reset' in cat ? { elim_grand_final_reset: cat.elim_grand_final_reset !== false } : {}),
         ...('elim_style' in cat ? { elim_style: cat.elim_style === 'split' ? 'split' : 'classic' } : {}),
+        ...('elim_split_grand_final' in cat ? { elim_split_grand_final: cat.elim_split_grand_final !== false } : {}),
         ...('elim_lower_prize' in cat ? { elim_lower_prize: (cat.elim_lower_prize || '').trim().slice(0, 40) || null } : {}),
         ...('random_partner' in cat ? { random_partner: !!cat.random_partner && /doubles/i.test(cat.match_type || '') } : {}),
         ...('partner_balance' in cat ? { partner_balance: !!cat.partner_balance } : {}),

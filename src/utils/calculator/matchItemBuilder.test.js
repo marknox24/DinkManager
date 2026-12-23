@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBracketItems } from './matchItemBuilder.js';
 import { roundRobinShape, singleEliminationShape, groupKnockoutShape, multiPoolRoundRobinShape } from './bracketMath.js';
+import { expectedMatchCount } from '../doubleElimination.js';
 
 const rrBracket = (overrides = {}) => ({
   id: 'b1',
@@ -289,7 +290,7 @@ test('Double Elimination split: same match count as the app, labels by side, 4-t
       assert.equal(items.length, shape.totalMatches, `${n} teams`);
     }
   }
-  const { items } = buildBracketItems(deBracket({ teamCount: 10, elimStyle: 'split', thirdPlace: true }));
+  const { items } = buildBracketItems(deBracket({ teamCount: 10, elimStyle: 'split', splitGrandFinal: false, thirdPlace: true }));
   assert.equal(items.filter((it) => /^Placement Round/.test(it.matchLabel)).length, 5);
   assert.ok(items.some((it) => /^Upper Final/.test(it.matchLabel)));
   assert.ok(items.some((it) => /^Lower Final/.test(it.matchLabel)));
@@ -300,4 +301,18 @@ test('Double Elimination split: same match count as the app, labels by side, 4-t
   const small = buildBracketItems(deBracket({ teamCount: 3, elimStyle: 'split' }));
   assert.equal(small.items.length, 0);
   assert.match(small.warnings[0], /at least 4 teams/);
+});
+
+test('Double Elimination split with a Grand Final (the default): champions meet, reset counted when on, no 3rd place match', () => {
+  for (const n of [4, 6, 9, 10, 16]) {
+    for (const grandFinalReset of [false, true]) {
+      const { items, shape } = buildBracketItems(deBracket({ teamCount: n, elimStyle: 'split', grandFinalReset, thirdPlace: true }));
+      assert.equal(items.length, shape.totalMatches, `${n} teams`);
+      assert.equal(items.length, expectedMatchCount(n, { style: 'split', grandFinal: true, reset: grandFinalReset }), `${n} teams, reset ${grandFinalReset}`);
+      assert.ok(!items.some((it) => /^Upper 3rd Place/.test(it.matchLabel)));
+      assert.equal(items.filter((it) => /^Grand Final ·/.test(it.matchLabel)).length, 1);
+      assert.equal(items.some((it) => /^Grand Final 2 \(only if needed\)/.test(it.matchLabel)), grandFinalReset);
+    }
+  }
+  assert.equal(buildBracketItems(deBracket({ teamCount: 16, elimStyle: 'split', grandFinalReset: false })).items.length, 23);
 });

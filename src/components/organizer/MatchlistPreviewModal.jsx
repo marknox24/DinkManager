@@ -242,7 +242,7 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
                         : ' · Round Robin'
                       : plan.kind === 'double_elimination'
                         ? plan.style === 'split'
-                          ? ` · Double Elimination, split after Round 1, seeded by draw order · ${view.sections.reduce((sum, x) => sum + expectedMatchCount(x.teams.filter((t) => !t.withdrawn_at).length, { style: 'split', thirdPlace: plan.thirdPlace }), 0)} matches in all. Placement winners play Upper, losers play Lower.`
+                          ? ` · Double Elimination, split after Round 1, seeded by draw order · ${view.sections.reduce((sum, x) => sum + expectedMatchCount(x.teams.filter((t) => !t.withdrawn_at).length, { style: 'split', thirdPlace: plan.thirdPlace, grandFinal: plan.grandFinal }), 0)} matches in all${plan.grandFinal && plan.reset ? ' (+1 per bracket if the Grand Final needs a reset)' : ''}. Placement winners play Upper, losers play Lower${plan.grandFinal ? ', and the two champions meet in the Grand Final' : ''}.`
                           : ` · Double Elimination, seeded by draw order · ${view.sections.reduce((sum, x) => sum + expectedMatchCount(x.teams.filter((t) => !t.withdrawn_at).length), 0)} matches in all${plan.reset ? ' (+1 per bracket if the Grand Final needs a reset)' : ''}`
                         : ' · Single Elimination, Round 1'}
                 </p>

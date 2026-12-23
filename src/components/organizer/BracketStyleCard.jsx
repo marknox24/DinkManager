@@ -12,7 +12,8 @@ import Switch from '../ui/Switch';
 // rows), so changing it later only affects brackets not drawn yet.
 
 // Mini diagrams: Classic = upper tree with a lower tree feeding back into the
-// final; Split = one placement column splitting into two separate trees.
+// final; Split = one placement column splitting into two trees whose
+// champions meet in a Grand Final (or stay apart when it's turned off).
 function ClassicDiagram() {
   return (
     <svg viewBox="0 0 64 36" className="h-9 w-16 shrink-0" aria-hidden="true">
@@ -27,7 +28,20 @@ function ClassicDiagram() {
   );
 }
 
-function SplitDiagram() {
+function SplitDiagram({ grandFinal }) {
+  if (grandFinal) {
+    return (
+      <svg viewBox="0 0 64 36" className="h-9 w-16 shrink-0" aria-hidden="true">
+        <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M4 18h8M12 18V8h8M12 18v10h8" className="text-ink-400" />
+          <path d="M20 8h18v10" className="text-emerald-500" />
+          <path d="M20 28h18v-10" className="text-sky-500" />
+          <path d="M38 18h10" className="text-ink-400" />
+        </g>
+        <circle cx="54" cy="18" r="5" className="fill-amber-400" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 64 36" className="h-9 w-16 shrink-0" aria-hidden="true">
       <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -78,13 +92,17 @@ export default function BracketStyleCard({ local, commit }) {
   const cap = local.max_slots ? (local.random_partner ? Math.floor(local.max_slots / 2) : local.max_slots) : null;
   const teams = cap && cap >= 2 ? cap : 16;
   const thirdPlace = local.playoff_third_place !== false;
-  const classicLow = expectedMatchCount(teams, { reset: false });
-  const classicHigh = expectedMatchCount(teams, { reset: local.elim_grand_final_reset !== false });
-  const classicCost = `${teams} teams · ${classicLow === classicHigh ? classicLow : `${classicLow}–${classicHigh}`} matches`;
+  const reset = local.elim_grand_final_reset !== false;
+  // Split: Grand Final between the two champions (default) or none.
+  const splitGrandFinal = local.elim_split_grand_final !== false;
+  const range = (low, high) => (low === high ? `${low}` : `${low}–${high}`);
+  const classicCost = `${teams} teams · ${range(expectedMatchCount(teams, { reset: false }), expectedMatchCount(teams, { reset }))} matches`;
+  const splitOpts = { style: SPLIT, thirdPlace, grandFinal: splitGrandFinal };
   const splitCost =
     teams < SPLIT_MIN_TEAMS
       ? `Needs at least ${SPLIT_MIN_TEAMS} teams`
-      : `${teams} teams · ${expectedMatchCount(teams, { style: SPLIT, thirdPlace })} matches`;
+      : `${teams} teams · ${range(expectedMatchCount(teams, { ...splitOpts, reset: false }), expectedMatchCount(teams, { ...splitOpts, reset }))} matches`;
+  const splitFinalValue = !splitGrandFinal ? 'off' : reset ? 'reset' : 'single';
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-ink-100 bg-ink-50/60 p-3 sm:col-span-2">
@@ -108,9 +126,13 @@ export default function BracketStyleCard({ local, commit }) {
           selected={style === SPLIT}
           onSelect={() => style !== SPLIT && commit({ elim_style: SPLIT })}
           title="Split after Round 1"
-          body="Round 1 sorts teams: winners play the Upper bracket for the title, losers the Lower bracket for its own prize. No crossing back."
+          body={
+            splitGrandFinal
+              ? 'Round 1 sorts teams: winners play the Upper bracket, losers the Lower bracket. The two champions meet in the Grand Final.'
+              : 'Round 1 sorts teams: winners play the Upper bracket for the title, losers the Lower bracket for its own prize. No crossing back.'
+          }
           cost={splitCost}
-          diagram={<SplitDiagram />}
+          diagram={<SplitDiagram grandFinal={splitGrandFinal} />}
         />
       </div>
 
@@ -127,6 +149,30 @@ export default function BracketStyleCard({ local, commit }) {
         </FormField>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
+          <FormField
+            label="Grand Final"
+            hint={
+              splitFinalValue === 'off'
+                ? 'The Upper bracket champion wins the title. The Lower bracket only plays for its own prize.'
+                : splitFinalValue === 'reset'
+                  ? 'Upper champion vs Lower champion. If the Lower champion wins, Grand Final 2 decides it, so the Upper champion also gets a second chance.'
+                  : 'Upper champion vs Lower champion. One match decides the title.'
+            }
+            className="sm:col-span-2"
+          >
+            <Select
+              value={splitFinalValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                commit(v === 'off' ? { elim_split_grand_final: false } : { elim_split_grand_final: true, elim_grand_final_reset: v === 'reset' });
+              }}
+              className={inputClass}
+            >
+              <option value="reset">Upper vs Lower champion · reset match if needed</option>
+              <option value="single">Upper vs Lower champion · one match</option>
+              <option value="off">No Grand Final · Lower bracket has its own prize</option>
+            </Select>
+          </FormField>
           <FormField label="Lower bracket prize name" hint="Shown on the bracket and the awarding strip, e.g. Plate champion.">
             <input
               value={prize}
@@ -141,13 +187,19 @@ export default function BracketStyleCard({ local, commit }) {
               className={inputClass}
             />
           </FormField>
-          <div className="flex items-center justify-between gap-3 self-end rounded-xl bg-white px-3 py-2.5 ring-1 ring-ink-100">
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-ink-900">3rd place match</div>
-              <p className="text-xs text-ink-500">Upper bracket semifinal losers play for 3rd.</p>
+          {splitGrandFinal ? (
+            <p className="self-end rounded-xl bg-white px-3 py-2.5 text-xs text-ink-500 ring-1 ring-ink-100">
+              No 3rd place match needed: the team that loses the Upper Final is 2nd runner-up.
+            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-3 self-end rounded-xl bg-white px-3 py-2.5 ring-1 ring-ink-100">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-ink-900">3rd place match</div>
+                <p className="text-xs text-ink-500">Upper bracket semifinal losers play for 3rd.</p>
+              </div>
+              <Switch checked={thirdPlace} onChange={(on) => commit({ playoff_third_place: on })} />
             </div>
-            <Switch checked={thirdPlace} onChange={(on) => commit({ playoff_third_place: on })} />
-          </div>
+          )}
         </div>
       )}
       <p className="text-xs text-ink-500">

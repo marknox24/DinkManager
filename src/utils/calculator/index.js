@@ -36,6 +36,7 @@ export function createEmptyBracket(overrides = {}) {
     thirdPlace: false,
     grandFinalReset: true, // Double Elimination only: plan for the deciding Grand Final 2
     elimStyle: 'classic', // Double Elimination only: 'classic' or 'split' (Round 1 sorts teams into Upper / Lower)
+    splitGrandFinal: true, // Split only: the Upper and Lower champions meet in a Grand Final (grandFinalReset applies)
     splitIntoBrackets: false, // Round Robin only: divide teamCount into pools (groupSizes)
     playoffs: false, // Round Robin only: top advancePerGroup from each pool go on to a knockout bracket
     groupSizes: [4, 4],

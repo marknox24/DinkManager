@@ -25,10 +25,10 @@ function rng(seed) {
 
 // Plays a whole bracket: inserts whatever is ready, finishes one open match
 // with `pickWinner`, repeats. Mirrors advanceKnockoutBracket's loop.
-function playOut(n, { reset = true, style, thirdPlace, pickWinner, teams: teamRows } = {}) {
+function playOut(n, { reset = true, style, thirdPlace, grandFinal, pickWinner, teams: teamRows } = {}) {
   const ids = Array.from({ length: n }, (_, i) => `t${i + 1}`);
   const teams = teamRows || ids.map((id) => ({ id }));
-  const { meta, ready } = planRound1(ids, { reset, style, thirdPlace });
+  const { meta, ready } = planRound1(ids, { reset, style, thirdPlace, grandFinal });
   const rows = [];
   let created = 0;
   const insert = (list) => {
@@ -365,4 +365,98 @@ test('split: labels and the tree', () => {
   assert.equal(early.placementResults, null);
   assert.equal(early.lowerPrize, 'Lower bracket champion');
   assert.equal(early.champion, null);
+});
+
+// ---- Split after Round 1, with a Grand Final ----
+
+test('split + Grand Final: the two bracket champions meet; counts include it (and the reset only when asked)', () => {
+  for (const n of [4, 5, 6, 7, 8, 9, 10, 12, 16, 24, 32]) {
+    const without = expectedMatchCount(n, { style: 'split' });
+    assert.equal(expectedMatchCount(n, { style: 'split', grandFinal: true }), without + 1, `${n} teams`);
+    assert.equal(expectedMatchCount(n, { style: 'split', grandFinal: true, reset: true }), without + 2, `${n} teams + reset`);
+    // No Upper 3rd place match alongside a Grand Final: the Upper Final's loser is 3rd.
+    assert.equal(expectedMatchCount(n, { style: 'split', grandFinal: true, thirdPlace: true }), without + 1, `${n} teams, 3rd ignored`);
+  }
+  assert.equal(expectedMatchCount(16, { style: 'split', grandFinal: true }), 23);
+});
+
+test('split + Grand Final: plays through for every size; upper champ wins = no reset, lower champ wins = reset decides', () => {
+  for (const n of [4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 24, 32]) {
+    for (const reset of [false, true]) {
+      for (const lowerWins of [false, true]) {
+        const r = rng(n * 13 + (reset ? 1 : 0) + (lowerWins ? 2 : 0));
+        let gfSeen = 0;
+        const { rows, result, meta } = playOut(n, {
+          style: 'split',
+          grandFinal: true,
+          reset,
+          pickWinner: (m) => {
+            if (m.elim_side === 'grand_final') {
+              gfSeen += 1;
+              return lowerWins ? m.team_b_id : m.team_a_id;
+            }
+            if (m.elim_side === 'grand_final_reset') return m.team_b_id;
+            return r() < 0.5 ? m.team_a_id : m.team_b_id;
+          },
+        });
+        assert.equal(meta.grandFinal, true);
+        assert.equal(gfSeen, 1);
+        const gf = rows.find((m) => m.elim_side === 'grand_final');
+        assert.ok(gf, `${n}: Grand Final created`);
+        assert.equal(gf.team_a_id, result.upperChampion, `${n}: side a is the Upper champion`);
+        assert.equal(gf.team_b_id, result.lowerChampion, `${n}: side b is the Lower champion`);
+        const resetRow = rows.find((m) => m.elim_side === 'grand_final_reset');
+        assert.equal(Boolean(resetRow), reset && lowerWins, `${n}: reset played only when asked and needed`);
+        const longest = expectedMatchCount(n, { style: 'split', grandFinal: true, reset });
+        assert.equal(rows.length, reset && !lowerWins ? longest - 1 : longest, `${n} teams, reset ${reset}, lower wins ${lowerWins}`);
+        assert.equal(result.champion, lowerWins ? result.lowerChampion : result.upperChampion, `${n}: champion`);
+        // The finals come after every bracket match, in play order.
+        const lastBracketRound = Math.max(...rows.filter((m) => !m.elim_side.startsWith('grand_final')).map((m) => m.round_number));
+        assert.ok(gf.round_number > lastBracketRound);
+        if (resetRow) assert.ok(resetRow.round_number > gf.round_number);
+        assert.ok(!rows.some((m) => m.elim_side === 'upper_third'));
+      }
+    }
+  }
+});
+
+test('split + Grand Final: champion is not known until the Grand Final is played', () => {
+  const ids = Array.from({ length: 8 }, (_, i) => `t${i + 1}`);
+  const { meta, ready } = planRound1(ids, { style: 'split', grandFinal: true, reset: true });
+  const rows = toInsertRows(ready, BRACKET).map((r, i) => ({ ...r, id: `m${i}`, result_type: 'played' }));
+  let created = rows.length;
+  for (let guard = 0; guard < 100; guard++) {
+    const res = resolveBracket(meta, rows);
+    rows.push(...toInsertRows(res.ready, BRACKET).map((r) => ({ ...r, id: `m${++created}`, result_type: 'played' })));
+    const open = rows.find((m) => m.status === 'scheduled' && m.elim_side !== 'grand_final');
+    if (!open) break;
+    open.status = 'completed';
+    open.winner_team_id = open.team_a_id;
+  }
+  const before = resolveBracket(meta, rows);
+  assert.ok(before.upperChampion && before.lowerChampion);
+  assert.equal(before.champion, null);
+  assert.ok(rows.some((m) => m.elim_side === 'grand_final' && m.status === 'scheduled'));
+});
+
+test('split + Grand Final: the tree shows the finals; an old split bracket keeps its layout', () => {
+  const teams = Array.from({ length: 10 }, (_, i) => ({ id: `t${i + 1}`, player1_name: `Player ${i + 1}` }));
+  const { rows } = playOut(10, { style: 'split', grandFinal: true, reset: true, teams, pickWinner: (m) => m.team_a_id });
+  const tree = buildDoubleEliminationTree('A', rows, teams, { lowerPrize: 'Plate champion' });
+  assert.equal(tree.grandFinal, true);
+  assert.equal(tree.finals[0].label, 'Grand Final');
+  assert.equal(tree.finals.length, 1, 'reset not needed once the Upper champion won');
+  assert.equal(tree.champion, tree.upperChampion);
+  assert.ok(tree.lowerChampion);
+  assert.equal(tree.thirdPlace, null);
+  assert.equal(doubleEliminationLabel({ elim_side: 'grand_final', elim_round: 1 }), 'Grand Final');
+
+  // Drawn before this existed: meta without grandFinal = no Grand Final.
+  const legacy = playOut(10, { style: 'split', thirdPlace: true, teams, pickWinner: (m) => m.team_a_id });
+  const legacyRows = legacy.rows.map((m) => (m.elim_meta ? { ...m, elim_meta: { ...m.elim_meta, grandFinal: undefined } } : m));
+  const legacyTree = buildDoubleEliminationTree('A', legacyRows, teams);
+  assert.equal(legacyTree.grandFinal, false);
+  assert.deepEqual(legacyTree.finals, []);
+  assert.ok(legacyTree.thirdPlace?.matchCode);
+  assert.equal(legacyTree.champion, legacyTree.upperChampion);
 });

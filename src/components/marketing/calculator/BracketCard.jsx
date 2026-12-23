@@ -168,13 +168,41 @@ export default function BracketCard({ bracket, errors, totalMatches, onChange, o
             label="Bracket style"
             hint={
               bracket.elimStyle === 'split'
-                ? 'Round 1 sorts teams: winners play Upper for the title, losers play Lower for its own prize.'
+                ? bracket.splitGrandFinal === false
+                  ? 'Round 1 sorts teams: winners play Upper for the title, losers play Lower for its own prize.'
+                  : 'Round 1 sorts teams into Upper and Lower; the two champions meet in the Grand Final.'
                 : 'Everyone gets a second chance; the Lower bracket can still win it all.'
             }
           >
             <Select value={bracket.elimStyle === 'split' ? 'split' : 'classic'} onChange={(e) => set({ elimStyle: e.target.value })} className={inputClass}>
               <option value="classic">Classic</option>
               <option value="split">Split after Round 1</option>
+            </Select>
+          </FormField>
+        )}
+
+        {bracket.format === 'Double Elimination' && bracket.elimStyle === 'split' && (
+          <FormField
+            label="Grand Final"
+            hint={
+              bracket.splitGrandFinal === false
+                ? 'The Upper champion wins the title; the Lower bracket plays for its own prize.'
+                : bracket.grandFinalReset === false
+                  ? 'Upper vs Lower champion. One match decides the title.'
+                  : "Upper vs Lower champion. Counts the extra Grand Final 2 so the plan covers the longest day. It's only played if needed."
+            }
+          >
+            <Select
+              value={bracket.splitGrandFinal === false ? 'off' : bracket.grandFinalReset === false ? 'single' : 'reset'}
+              onChange={(e) => {
+                const v = e.target.value;
+                set(v === 'off' ? { splitGrandFinal: false } : { splitGrandFinal: true, grandFinalReset: v === 'reset' });
+              }}
+              className={inputClass}
+            >
+              <option value="reset">Upper vs Lower · reset if needed</option>
+              <option value="single">Upper vs Lower · one match</option>
+              <option value="off">No Grand Final</option>
             </Select>
           </FormField>
         )}
@@ -191,7 +219,7 @@ export default function BracketCard({ bracket, errors, totalMatches, onChange, o
           </FormField>
         )}
 
-        {(bracket.format === 'Single Elimination' || (bracket.format === 'Double Elimination' && bracket.elimStyle === 'split')) && (
+        {(bracket.format === 'Single Elimination' || (bracket.format === 'Double Elimination' && bracket.elimStyle === 'split' && bracket.splitGrandFinal === false)) && (
           <FormField label="3rd place match" hint={bracket.format === 'Double Elimination' ? 'Upper bracket semifinal losers play for 3rd' : "Only added when there's a real semifinal"}>
             <div className="flex h-[42px] items-center">
               <Switch checked={bracket.thirdPlace} onChange={(v) => set({ thirdPlace: v })} />

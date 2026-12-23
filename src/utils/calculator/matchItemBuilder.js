@@ -364,7 +364,13 @@ export function buildBracketItems(bracket, globalMatchDurationMinutes) {
 
   if (bracket.format === 'Double Elimination') {
     const split = bracket.elimStyle === 'split';
-    const shape = doubleEliminationShape(bracket.teamCount, { reset: !split && bracket.grandFinalReset !== false, style: split ? 'split' : 'classic', thirdPlace: split && Boolean(bracket.thirdPlace) });
+    const grandFinal = split && bracket.splitGrandFinal !== false;
+    const shape = doubleEliminationShape(bracket.teamCount, {
+      reset: (!split || grandFinal) && bracket.grandFinalReset !== false,
+      style: split ? 'split' : 'classic',
+      thirdPlace: split && !grandFinal && Boolean(bracket.thirdPlace),
+      grandFinal,
+    });
     if (!shape.valid) return { items: [], warnings: [`${bracket.name}: ${shape.error}`], shape };
     return { items: doubleElimItems(bracket, shape, matchMinutes), warnings: [], shape };
   }

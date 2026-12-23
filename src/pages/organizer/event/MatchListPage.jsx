@@ -1215,7 +1215,9 @@ export default function MatchListPage() {
                         : 'Matches are coded per bracket (A1, B1, A2, ...) and alternate across brackets round by round.'
                       : isDoubleElimination(activeCategory.format)
                         ? activeCategory.elim_style === 'split'
-                          ? `Round 1 places every team: seed 1 plays the first seed of the bottom half (1 v 5 with 8 teams), and so on. Winners go to the Upper bracket for the title, losers to the Lower bracket for ${activeCategory.elim_lower_prize || 'its own prize'}. Every next match is added here as results come in.`
+                          ? activeCategory.elim_split_grand_final === false
+                            ? `Round 1 places every team: seed 1 plays the first seed of the bottom half (1 v 5 with 8 teams), and so on. Winners go to the Upper bracket for the title, losers to the Lower bracket for ${activeCategory.elim_lower_prize || 'its own prize'}. Every next match is added here as results come in.`
+                            : `Round 1 places every team: seed 1 plays the first seed of the bottom half (1 v 5 with 8 teams), and so on. Winners go to the Upper bracket, losers to the Lower bracket, and the two champions meet in the Grand Final. Every next match is added here as results come in.`
                           : 'Seeded by draw order: top seeds meet as late as possible, and byes go to the top seeds. Every next match, in the Upper and the Lower bracket, is added here as results come in. Everyone is out after two losses.'
                         : 'Later rounds are played from the Brackets page once Round 1 results are in.'}
                   </p>

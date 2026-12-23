@@ -290,22 +290,7 @@ function DoubleEliminationTree({ tree, fullNames, side }) {
   if (tree.style === 'split') return <SplitTree tree={tree} density={density} fullNames={fullNames} side={side} />;
   const showUpper = side !== 'lower';
   const showLower = side !== 'upper' && tree.losers.length > 0;
-  const finals = (
-    <div className="ml-4 flex shrink-0 flex-col justify-center gap-4 self-center" style={{ width: fullNames ? 200 : 160 }}>
-      {tree.finals.map((f) => (
-        <div key={f.label}>
-          <div className={`${density.headerMb} text-center font-bold uppercase tracking-wide text-ink-500 ${density.headerText}`}>{f.label}</div>
-          <MatchBox match={f.match} fullNames={fullNames} density={density} />
-        </div>
-      ))}
-      {tree.champion && (
-        <div className="rounded-xl bg-amber-50 px-3 py-2 text-center ring-1 ring-amber-200">
-          <div className={`font-bold uppercase tracking-wide text-amber-700 ${density.headerText}`}>Champion</div>
-          <div className={`font-display font-bold text-amber-900 ${density.nameSize}`}>{tree.champion}</div>
-        </div>
-      )}
-    </div>
-  );
+  const finals = <FinalsColumn tree={tree} density={density} fullNames={fullNames} />;
   return (
     <div className="w-full overflow-x-auto pb-2">
       <div className="flex min-w-full flex-col gap-6 px-1 pt-1">
@@ -328,6 +313,27 @@ function DoubleEliminationTree({ tree, fullNames, side }) {
   );
 }
 
+// Grand Final (and Grand Final 2 when it may be needed), then the champion
+// once decided. Sits to the right of the Upper bracket.
+function FinalsColumn({ tree, density, fullNames }) {
+  return (
+    <div className="ml-4 flex shrink-0 flex-col justify-center gap-4 self-center" style={{ width: fullNames ? 200 : 160 }}>
+      {tree.finals.map((f) => (
+        <div key={f.label}>
+          <div className={`${density.headerMb} text-center font-bold uppercase tracking-wide text-ink-500 ${density.headerText}`}>{f.label}</div>
+          <MatchBox match={f.match} fullNames={fullNames} density={density} />
+        </div>
+      ))}
+      {tree.champion && (
+        <div className="rounded-xl bg-amber-50 px-3 py-2 text-center ring-1 ring-amber-200">
+          <div className={`font-bold uppercase tracking-wide text-amber-700 ${density.headerText}`}>Champion</div>
+          <div className={`font-display font-bold text-amber-900 ${density.nameSize}`}>{tree.champion}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // The end of one split tree: its champion (or the Lower prize winner).
 function ChampionTile({ label, name, density, tone = 'amber' }) {
   const tones = {
@@ -343,8 +349,10 @@ function ChampionTile({ label, name, density, tone = 'amber' }) {
 }
 
 // Split Double Elimination: the placement round first, then who it sent where
-// (once it's all in), then the Upper bracket (title, optional 3rd place) and
-// the Lower bracket (its own prize), each a plain knockout tree.
+// (once it's all in), then the Upper bracket and the Lower bracket (its own
+// prize), each a plain knockout tree. With a Grand Final (tree.grandFinal)
+// the two champions meet in the finals to the right of the Upper bracket;
+// without one, the Upper champion takes the title (optional 3rd place).
 // With `side`, the upper slide carries the placement round (just the
 // who-went-where strip once it's all played) and the Upper tree; the lower
 // slide carries only the Lower tree.
@@ -353,7 +361,9 @@ function SplitTree({ tree, density, fullNames, side }) {
   const showLower = side !== 'upper' && tree.losers.length > 0;
   const showPlacement = showUpper && tree.placement.length > 0 && !(side === 'upper' && tree.placementResults);
   const showResults = showUpper && Boolean(tree.placementResults);
-  const upperTrailing = (
+  const upperTrailing = tree.grandFinal ? (
+    <FinalsColumn tree={tree} density={density} fullNames={fullNames} />
+  ) : (
     <div className="flex shrink-0 flex-col gap-4 self-center">
       <ChampionTile label="Champion" name={tree.champion} density={density} />
       {tree.thirdPlace && (
@@ -405,13 +415,20 @@ function SplitTree({ tree, density, fullNames, side }) {
         )}
         {showUpper && tree.rounds.length > 0 && (
           <div className={showPlacement || showResults ? 'border-t border-ink-100 pt-4' : ''}>
-            <SideTitle density={density}>Upper bracket · for the title</SideTitle>
+            <SideTitle density={density}>{tree.grandFinal ? 'Upper bracket' : 'Upper bracket · for the title'}</SideTitle>
             <SideColumns rounds={tree.rounds} density={density} fullNames={fullNames} trailing={upperTrailing} />
           </div>
         )}
         {showLower && (
           <div className={showUpper ? 'border-t border-ink-100 pt-4' : ''}>
-            <SideTitle density={density}>Lower bracket · {tree.lowerPrize}</SideTitle>
+            <SideTitle density={density}>
+              Lower bracket · {tree.lowerPrize}
+              {tree.grandFinal && (
+                <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold normal-case tracking-normal text-amber-700 ring-1 ring-amber-200">
+                  Winner plays the Grand Final
+                </span>
+              )}
+            </SideTitle>
             <SideColumns
               rounds={tree.losers}
               density={density}

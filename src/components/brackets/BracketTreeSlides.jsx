@@ -39,7 +39,7 @@ export default function BracketTreeSlides({ tree, fullNames = false, autoRotate 
   const sides =
     tree.kind === 'double' && tree.losers?.length > 0
       ? [
-          { id: 'upper', label: 'Upper bracket', note: split ? 'For the title' : null },
+          { id: 'upper', label: 'Upper bracket', note: split ? (tree.grandFinal ? 'With the Grand Final' : 'For the title') : null },
           { id: 'lower', label: 'Lower bracket', note: split ? tree.lowerPrize : '1 life left' },
         ]
       : null;

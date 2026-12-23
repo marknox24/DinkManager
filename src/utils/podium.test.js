@@ -80,3 +80,27 @@ test('round robin: top three only once every match is finished, ties flagged', (
     ['2nd runner-up', 'C', true],
   ]);
 });
+
+test('split double elimination with a Grand Final: its winner, its loser, then the Upper Final loser; Lower prize line', () => {
+  const tree = {
+    key: 'A',
+    title: 'Bracket A',
+    kind: 'double',
+    style: 'split',
+    grandFinal: true,
+    rounds: [{ matches: [box('U1', 'U2', 'a'), box('U3', 'U4', 'a')] }, { matches: [box('U1', 'U3', 'a')] }],
+    losers: [{ matches: [box('L1', 'L2', 'b')] }],
+    finals: [{ label: 'Grand Final', match: box('U1', 'L2', 'b') }, { label: 'Grand Final 2 (if needed)', match: box('U1', 'L2', 'b') }],
+    champion: 'L2',
+    lowerChampion: 'L2',
+    lowerPrize: 'Plate champion',
+  };
+  assert.deepEqual(names(podiumFromTree(tree)), [
+    ['Champion', 'L2', false],
+    ['1st runner-up', 'U1', false],
+    ['2nd runner-up', 'U3', false],
+    ['Plate champion', 'L2', false],
+  ]);
+  // Not until the Grand Final has a winner.
+  assert.equal(podiumFromTree({ ...tree, champion: null, finals: [{ label: 'Grand Final', match: pending('U1', 'L2') }] }), null);
+});

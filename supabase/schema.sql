@@ -571,6 +571,9 @@ alter table categories add column if not exists elim_lower_prize text;
 alter table categories drop constraint if exists categories_elim_lower_prize_length;
 alter table categories add constraint categories_elim_lower_prize_length
   check (elim_lower_prize is null or char_length(elim_lower_prize) <= 40);
+-- Split style: the Upper and Lower champions meet in a Grand Final (with
+-- the reset above when it is on). See supabase/add_de_split_grand_final.sql.
+alter table categories add column if not exists elim_split_grand_final boolean not null default true;
 -- Semifinal matchups, used by any ladder that has a semifinal round:
 -- 'crossover' (pool pairs as above, or bracket order when the semifinals
 -- follow an earlier knockout round) or 'points' (the four semifinalists, the
