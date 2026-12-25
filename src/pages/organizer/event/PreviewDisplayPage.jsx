@@ -85,9 +85,11 @@ const WIDE_QUERY = '(min-width: 1024px)';
 // "Jasper Susada & Zeth Mansing" → "Jasper" — same trim BracketTreeView
 // uses for a compact box, applied here to the court strip's live matchup so
 // a chip stays one line regardless of how long real names run.
-function briefTeamName(team) {
+function briefTeamName(team, isTeamEvent = false) {
   const label = teamLabel(team);
   if (!label) return label;
+  // "Team Rivera" → "Rivera": the first word of a team name is often "Team".
+  if (isTeamEvent) return label.replace(/^team\s+/i, '') || label;
   return label.split('&')[0].trim().split(' ')[0] || label;
 }
 
@@ -108,7 +110,8 @@ function CourtChip({ court, match }) {
         <>
           <Radio size={8} className="shrink-0 animate-pulse text-emerald-500 motion-reduce:animate-none" />
           <span className="min-w-0 truncate text-[10px] font-semibold text-ink-800">
-            {briefTeamName(match.team_a)} v {briefTeamName(match.team_b)}
+            {match.tie_slot && <span className="text-ink-400">{slotLabel(match.tie_slot)} · </span>}
+            {briefTeamName(match.team_a, Boolean(match.tie_slot))} v {briefTeamName(match.team_b, Boolean(match.tie_slot))}
           </span>
           {hasLiveScore(match) && (
             <span className="shrink-0 text-[10px] font-black tabular-nums text-emerald-700">

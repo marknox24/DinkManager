@@ -340,6 +340,9 @@ export default function CheckInPage() {
   }
 
   const myName = activeSlot === 'player2' ? activeReg?.player2_name : activeReg?.player_name;
+  // A Team Event entry is the team: one person checks the whole team in by
+  // its team name.
+  const teamCheckIn = categories.find((c) => c.id === categoryId)?.match_type === 'Team Event';
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-[#f3f6f8] px-4 py-8">
@@ -389,8 +392,10 @@ export default function CheckInPage() {
             <button onClick={() => setPhase('category')} className="mb-3 text-xs font-semibold text-ink-400 hover:text-ink-700">
               ← Change category
             </button>
-            <h2 className="mb-1 font-display text-lg font-bold text-ink-900">What's your name?</h2>
-            <p className="mb-4 text-xs text-ink-500">Start typing and select yourself from the list.</p>
+            <h2 className="mb-1 font-display text-lg font-bold text-ink-900">{teamCheckIn ? "What's your team's name?" : "What's your name?"}</h2>
+            <p className="mb-4 text-xs text-ink-500">
+              {teamCheckIn ? 'Start typing and pick your team. One person checks in the whole team.' : 'Start typing and select yourself from the list.'}
+            </p>
             <div className="relative">
               <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-300" />
               <input
@@ -400,7 +405,7 @@ export default function CheckInPage() {
                   setQuery(e.target.value);
                   setSelectedEntry(null);
                 }}
-                placeholder="Start typing your name…"
+                placeholder={teamCheckIn ? 'Start typing your team name…' : 'Start typing your name…'}
                 className="w-full rounded-xl border border-ink-200 py-3 pl-10 pr-3.5 text-sm font-semibold outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100"
               />
             </div>
@@ -408,7 +413,9 @@ export default function CheckInPage() {
               <div className="mt-2 flex flex-col gap-1.5">
                 {suggestions.length === 0 ? (
                   <p className="px-1 py-3 text-center text-xs text-ink-400">
-                    Can't find your name? Double-check with the organizer that your registration was approved.
+                    {teamCheckIn
+                      ? "Can't find your team? Type the team name you signed up with, or ask the organizer."
+                      : "Can't find your name? Double-check with the organizer that your registration was approved."}
                   </p>
                 ) : (
                   suggestions.map((entry) => (
@@ -434,13 +441,13 @@ export default function CheckInPage() {
         {phase === 'confirm' && selectedEntry && (
           <div className="rounded-3xl border border-ink-100 bg-white p-5 shadow-sm">
             <button onClick={backToNameSearch} className="mb-3 text-xs font-semibold text-ink-400 hover:text-ink-700">
-              ← Not me
+              {teamCheckIn ? '← Not our team' : '← Not me'}
             </button>
             <div className="flex flex-col items-center py-3 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
                 <Users size={22} />
               </span>
-              <h2 className="mt-3 font-display text-lg font-bold text-ink-900">Is this you?</h2>
+              <h2 className="mt-3 font-display text-lg font-bold text-ink-900">{teamCheckIn ? 'Is this your team?' : 'Is this you?'}</h2>
               <p className="mt-1 text-base font-bold text-brand-700">{selectedEntry.name}</p>
               {selectedEntry.partnerName && <p className="text-xs text-ink-500">Playing with {selectedEntry.partnerName}</p>}
               {selectedEntry.alreadyCheckedIn && (
@@ -453,7 +460,7 @@ export default function CheckInPage() {
               className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
             >
               {submitting ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-              {submitting ? 'Checking in…' : "Yes, that's me — check in"}
+              {submitting ? 'Checking in…' : teamCheckIn ? 'Yes, check in our team' : "Yes, that's me — check in"}
             </button>
             {errorMsg && <p className="mt-3 text-center text-xs font-semibold text-rose-600">{errorMsg}</p>}
           </div>
@@ -464,7 +471,7 @@ export default function CheckInPage() {
             <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
               <CheckCircle2 size={26} />
             </span>
-            <h2 className="mt-4 font-display text-lg font-bold text-ink-900">You're checked in, {myName}!</h2>
+            <h2 className="mt-4 font-display text-lg font-bold text-ink-900">{teamCheckIn ? `${myName} is checked in!` : `You're checked in, ${myName}!`}</h2>
             {partnerName ? (
               partnerDone ? (
                 <p className="mt-2 text-sm text-ink-600">Taking you to the live screen…</p>

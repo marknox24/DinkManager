@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, Circle, Search, UserCheck, Users, X } from 'lucide-react';
 import { checkInPlayer, expireCheckin, listCategories, listRegistrations } from '../../../data/eventsApi';
+import { normalizeRoster } from '../../../utils/teamRoster';
 import { findOtherCategoryMatches } from '../../../utils/checkin';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
@@ -36,6 +37,8 @@ function flattenApprovedPlayers(registrations, categories) {
         slot: 'player1',
         name: r.player_name,
         partnerName: r.player2_name || null,
+        // A Team Event entry checks in as one team; its players help find it.
+        members: normalizeRoster(r.roster).map((m) => m.name),
         club: r.club_name,
         categoryId: r.category_id,
         categoryName: categoryName(r.category_id),
@@ -168,7 +171,7 @@ export default function CheckInManagePage() {
       .map((cat) => {
         const catPlayers = players.filter((p) => p.categoryId === cat.id);
         const visible = catPlayers.filter((p) => {
-          if (q && !p.name.toLowerCase().includes(q)) return false;
+          if (q && !p.name.toLowerCase().includes(q) && !p.members?.some((m) => m.toLowerCase().includes(q))) return false;
           if (filter === 'pending' && p.checkedIn) return false;
           if (filter === 'done' && !p.checkedIn) return false;
           return true;
@@ -286,6 +289,7 @@ export default function CheckInManagePage() {
                             {p.name}
                             {p.partnerName && <span className="font-normal text-ink-400"> &nbsp;with {p.partnerName}</span>}
                           </div>
+                          {p.members?.length > 0 && <div className="truncate text-xs text-ink-500">{p.members.join(' · ')}</div>}
                           {p.club && <div className="truncate text-xs text-ink-400">{p.club}</div>}
                         </div>
                         {p.checkedIn && p.checkedInAt && (
