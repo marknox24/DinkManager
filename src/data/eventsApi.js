@@ -484,6 +484,14 @@ export async function getRegistrationStatus(registrationId) {
   return data?.[0] || null;
 }
 
+// Team Event: the captain changes the team's players from the private status
+// link (see update_team_roster in schema.sql). Returns the saved roster.
+export async function updateTeamRoster(registrationId, roster) {
+  const { data, error } = await supabase.rpc('update_team_roster', { p_registration_id: registrationId, p_roster: roster });
+  if (error) throw error;
+  return Array.isArray(data) ? data : [];
+}
+
 // Skill levels in a random partner category: how many players are on a level
 // (any status), and moving all of them to another level (a rename, or a
 // removed level). Names compare case-insensitively, like partnerLevels.js.

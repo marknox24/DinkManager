@@ -1,5 +1,6 @@
 import { Check, GitBranch, LayoutGrid, ListOrdered, PenLine, Repeat2, Shuffle, Trophy } from 'lucide-react';
 import { MATCH_FORMATS } from '../../data/constants';
+import { TEAM_EVENT_FORMATS } from '../../utils/teamRoster';
 
 // The category Format as picture cards instead of a bare dropdown: every
 // option says in one plain line how it plays and what it's good for, so a
@@ -52,11 +53,17 @@ export function formatTitle(format) {
   return FORMAT_INFO[format]?.title ?? format;
 }
 
-export default function FormatPicker({ value, onChange, onCustom }) {
+export default function FormatPicker({ value, onChange, onCustom, teamEvent = false }) {
+  const formats = teamEvent ? TEAM_EVENT_FORMATS : PICKABLE_FORMATS;
   return (
     <div className="flex flex-col gap-2">
+      {teamEvent && (
+        <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-100">
+          Team events play a round robin in groups. For semifinals and a final (best of 3), turn on <b>Playoffs</b> below.
+        </p>
+      )}
       <div role="radiogroup" aria-label="Format" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {PICKABLE_FORMATS.map((f) => {
+        {formats.map((f) => {
           const info = FORMAT_INFO[f] ?? { icon: LayoutGrid, title: f, body: '', good: '' };
           const Icon = info.icon;
           const on = value === f;
@@ -97,6 +104,7 @@ export default function FormatPicker({ value, onChange, onCustom }) {
           );
         })}
       </div>
+      {!teamEvent && (
       <button
         type="button"
         onClick={onCustom}
@@ -104,6 +112,7 @@ export default function FormatPicker({ value, onChange, onCustom }) {
       >
         <PenLine size={12} /> None of these? Type my own format
       </button>
+      )}
     </div>
   );
 }

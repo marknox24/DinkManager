@@ -19,6 +19,48 @@ import UmpireRulesFields from './UmpireRulesFields';
 import PartnerLevelsCard from './PartnerLevelsCard';
 import BracketStyleCard from './BracketStyleCard';
 import { levelsOf } from '../../utils/partnerLevels';
+import { isTeamEvent, rosterMax, TEAM_EVENT_FORMATS, TEAM_MAX, TEAM_MIN } from '../../utils/teamRoster';
+import { TEAM_EVENT_TIE_BREAKERS } from '../../utils/standings';
+
+// Team Event: how many players a team may list (4 to 6: 2 men, 2 women and
+// up to 2 substitutes), and the fixed way every meeting is played.
+function TeamEventCard({ local, commit }) {
+  const max = rosterMax(local);
+  const sizes = [];
+  for (let i = TEAM_MIN; i <= TEAM_MAX; i += 1) sizes.push(i);
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-ink-100 bg-ink-50/60 p-3 sm:col-span-2">
+      <div>
+        <div className="text-sm font-bold text-ink-900">Team</div>
+        <p className="text-xs text-ink-500">Each team signs up with a team name and its players. At least 2 men and 2 women.</p>
+      </div>
+      <div>
+        <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">Players per team</p>
+        <div role="radiogroup" aria-label="Most players per team" className="flex flex-wrap gap-1.5">
+          {sizes.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={max === s}
+              onClick={() => commit({ team_roster_max: s })}
+              className={`min-h-10 rounded-full px-4 text-sm font-bold ring-1 transition-colors duration-150 active:scale-[0.97] ${
+                max === s ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-700 ring-ink-200 hover:ring-brand-300'
+              }`}
+            >
+              {s === TEAM_MIN ? '4 (no substitutes)' : `Up to ${s}`}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="rounded-xl bg-white px-3 py-2.5 text-xs text-ink-600 ring-1 ring-ink-100">
+        <p className="font-bold text-ink-900">Each meeting of two teams: 3 matches</p>
+        <p className="mt-0.5">Women’s doubles, Men’s doubles, then Mixed doubles. You pick who plays when you start each match.</p>
+        <p className="mt-1">Round robin: all 3 are played. Semifinals and final: best of 3, Mixed only if it’s 1–1.</p>
+      </div>
+    </div>
+  );
+}
 
 // One category card. Collapsed it reads as a summary (name, format, fee and
 // whether a knockout stage is set); "Edit" opens it into numbered sections
@@ -109,6 +151,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
   const summary = [
     local.random_partner ? `${local.match_type} (random partner)` : local.match_type,
     local.random_partner && levelsOf(local).length ? levelsOf(local).map((l) => l.name).join(' / ') : null,
+    isTeamEvent(local) ? `${TEAM_MIN}–${rosterMax(local)} players per team` : null,
     isDoubleElimination(local.format) && local.elim_style === 'split' ? `${local.format} (split after Round 1)` : local.format,
     local.fee_amount > 0 ? `${local.fee_amount} ${local.fee_currency}` : 'Free',
     local.max_slots ? `Max ${local.max_slots}` : null,
@@ -199,8 +242,16 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                           setCustomMatchType(true);
                           set('match_type', '');
                         } else {
-                          // Random partner is a doubles-only option.
-                          commit({ match_type: e.target.value, ...(/doubles/i.test(e.target.value) ? {} : { random_partner: false }) });
+                          // Random partner is a doubles-only option. A Team
+                          // Event ranks ties by total points, then point
+                          // differential, unless tie-breakers were set already.
+                          commit({
+                            match_type: e.target.value,
+                            ...(/doubles/i.test(e.target.value) ? {} : { random_partner: false }),
+                            ...(e.target.value === 'Team Event' && !local.tie_breakers ? { tie_breakers: TEAM_EVENT_TIE_BREAKERS } : {}),
+                            // Team events play round robin groups (knockouts come from Playoffs).
+                            ...(e.target.value === 'Team Event' && !TEAM_EVENT_FORMATS.includes(local.format) ? { format: 'Round Robin' } : {}),
+                          });
                         }
                       }}
                       className={inputClass}
@@ -242,6 +293,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                     <FormatPicker
                       value={local.format}
                       onChange={changeFormat}
+                      teamEvent={isTeamEvent(local)}
                       onCustom={() => {
                         setCustomFormat(true);
                         set('format', '');
@@ -286,6 +338,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                     )}
                   </div>
                 )}
+                {isTeamEvent(local) && <TeamEventCard local={local} commit={commit} />}
             </div>
           </Section>
 

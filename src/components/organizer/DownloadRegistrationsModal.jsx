@@ -7,9 +7,21 @@ import { downloadNodeAsPdf } from '../../utils/pdf';
 import { exportPng } from '../../utils/exportImage';
 import RegistrationStatusBadge from '../player/RegistrationStatusBadge';
 import { shirtSizeLine } from '../../utils/shirtSizes';
+import { rosterText } from '../../utils/teamRoster';
 
 function teamName(r) {
   return r.player2_name ? `${r.player_name} & ${r.player2_name}` : r.player_name;
+}
+
+// A Team Event entry lists its players under the team name.
+function TeamCell({ r }) {
+  const players = rosterText(r.roster);
+  return (
+    <>
+      {teamName(r)}
+      {players && <span className="block text-[10px] font-normal text-ink-500">{players}</span>}
+    </>
+  );
 }
 
 export default function DownloadRegistrationsModal({ event, categories, registrations, onClose }) {
@@ -158,7 +170,9 @@ export default function DownloadRegistrationsModal({ event, categories, registra
                       <tbody>
                         {catRegs.map((r) => (
                           <tr key={r.id} className="border-b border-ink-50">
-                            <td className="py-1.5 pr-2 font-semibold text-ink-800">{teamName(r)}</td>
+                            <td className="py-1.5 pr-2 font-semibold text-ink-800">
+                              <TeamCell r={r} />
+                            </td>
                             <td className="py-1.5 pr-2 text-ink-600">{r.club_name || '—'}</td>
                             {showShirts && <td className="py-1.5 pr-2 text-ink-600">{shirtSizeLine(r) || '—'}</td>}
                             <td className="py-1.5 pr-2 text-ink-500">{[r.player_email, r.phone].filter(Boolean).join(' · ') || '—'}</td>

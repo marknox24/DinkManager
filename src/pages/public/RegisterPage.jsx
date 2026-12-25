@@ -29,6 +29,8 @@ import { copyToClipboard } from '../../utils/clipboard';
 import LevelPicker from '../../components/public/LevelPicker';
 import { levelsOf } from '../../utils/partnerLevels';
 import LoadingScreen from '../../components/ui/LoadingScreen';
+import TeamRosterEditor from '../../components/teams/TeamRosterEditor';
+import { isTeamEvent, normalizeRoster, rosterMax, rosterProblems, starterRoster } from '../../utils/teamRoster';
 
 // Organizers use the link to look into a player's history, which they can't
 // do on a private profile. When the event requires the link, the notice says
@@ -100,6 +102,8 @@ export default function RegisterPage() {
   const [player2Shirt, setPlayer2Shirt] = useState('');
   const [rating, setRating] = useState('');
   const [level, setLevel] = useState('');
+  // Team Event: the players under the team name (blank rows allowed).
+  const [rosterRows, setRosterRows] = useState(starterRoster);
   const [paymentProofPath, setPaymentProofPath] = useState(null);
   const [paymentProofPreviewUrl, setPaymentProofPreviewUrl] = useState(null);
   const [uploadingPaymentProof, setUploadingPaymentProof] = useState(false);
@@ -162,6 +166,11 @@ export default function RegisterPage() {
   // time: the organizer draws partners later, so the form asks for one player.
   const isRandomPartner = Boolean(selectedCategory?.random_partner);
   const isDoubles = /doubles/i.test(selectedCategory?.match_type || '') && !isRandomPartner;
+  // A Team Event signs up under a team name with its players listed below
+  // it. Players may be left for later (the status link edits them), but a
+  // name twice or too many players must be fixed first.
+  const isTeam = isTeamEvent(selectedCategory);
+  const teamMax = rosterMax(selectedCategory);
   const askRating = isRandomPartner && ['optional', 'required'].includes(selectedCategory?.ask_rating);
   const ratingRequired = askRating && selectedCategory?.ask_rating === 'required';
   const ratingValue = rating.trim() === '' ? null : Number(rating);
@@ -180,16 +189,21 @@ export default function RegisterPage() {
   const askShirt = Boolean(event?.ask_shirt_size);
   const shirtRequired = askShirt && event?.require_shirt_size !== false;
   const emailOk = !askEmail || /\S+@\S+\.\S+/.test(email);
+  const teamPlayers = isTeam ? normalizeRoster(rosterRows) : [];
+  const rosterBlocker = isTeam
+    ? rosterProblems(rosterRows, teamMax).find((p) => /twice|at most/.test(p)) ||
+      (shirtRequired && teamPlayers.some((p) => !p.shirt) ? 'Pick a T-shirt size for every player.' : '')
+    : '';
 
   const canProceedFromStep = (i) => {
     if (steps[i] === 'Category') return !!categoryId;
     if (steps[i] === 'Your details') {
       const namesOk = isDoubles ? player1Name.trim() && player2Name.trim() : player1Name.trim();
       const photosOk = !askIdPhoto || (isDoubles ? !!player1PhotoPath && !!player2PhotoPath : !!player1PhotoPath);
-      const shirtsOk = !shirtRequired || (player1Shirt && (!isDoubles || player2Shirt));
+      const shirtsOk = isTeam || !shirtRequired || (player1Shirt && (!isDoubles || player2Shirt));
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       const profilesOk = !askProfile || profiles.every((p) => isValidProfileUrl(p) && p.trim());
-      return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed && (!askRating || ratingOk) && levelOk;
+      return namesOk && emailOk && !!phone.trim() && photosOk && shirtsOk && profilesOk && termsAgreed && (!askRating || ratingOk) && levelOk && !rosterBlocker;
     }
     if (steps[i] === 'More info') return fields.every((f) => !f.required || (customValues[f.id] && String(customValues[f.id]).trim()));
     if (steps[i] === 'Payment') return !!paymentProofPath;
@@ -202,7 +216,8 @@ export default function RegisterPage() {
     const m = {};
     if (label === 'Category' && !categoryId) m.category = 'Choose a category to register for.';
     if (label === 'Your details') {
-      if (!player1Name.trim()) m.player1Name = isDoubles ? 'Enter player 1’s name.' : 'Enter your name.';
+      if (!player1Name.trim()) m.player1Name = isTeam ? 'Enter your team name.' : isDoubles ? 'Enter player 1’s name.' : 'Enter your name.';
+      if (rosterBlocker) m.roster = rosterBlocker;
       if (isDoubles && !player2Name.trim()) m.player2Name = 'Enter player 2’s name.';
       if (!levelOk) m.level = 'Pick your level.';
       if (askRating && !ratingOk) m.rating = ratingValue == null ? 'Enter your rating.' : 'Enter a rating between 0 and 10, like 3.25.';
@@ -212,9 +227,9 @@ export default function RegisterPage() {
       });
       if (!emailOk) m.email = email.trim() ? 'Enter a valid email, like name@example.com.' : 'Enter your email address.';
       if (!phone.trim()) m.phone = 'Enter a phone number.';
-      if (shirtRequired && !player1Shirt) m.player1Shirt = isDoubles ? 'Pick player 1’s T-shirt size.' : 'Pick your T-shirt size.';
+      if (shirtRequired && !isTeam && !player1Shirt) m.player1Shirt = isDoubles ? 'Pick player 1’s T-shirt size.' : 'Pick your T-shirt size.';
       if (shirtRequired && isDoubles && !player2Shirt) m.player2Shirt = 'Pick player 2’s T-shirt size.';
-      if (askIdPhoto && !player1PhotoPath) m.player1Photo = isDoubles ? 'Upload player 1’s ID photo.' : 'Upload a photo of your ID.';
+      if (askIdPhoto && !player1PhotoPath) m.player1Photo = isTeam ? 'Upload the team captain’s ID photo.' : isDoubles ? 'Upload player 1’s ID photo.' : 'Upload a photo of your ID.';
       if (askIdPhoto && isDoubles && !player2PhotoPath) m.player2Photo = 'Upload player 2’s ID photo.';
       if (!termsAgreed) m.terms = 'Tick the box to agree to the Terms and Privacy Policy.';
     }
@@ -320,6 +335,7 @@ export default function RegisterPage() {
         player2_name: isDoubles ? player2Name.trim() : null,
         ...(askRating && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
         ...(chosenLevel ? { player_level: chosenLevel } : {}),
+        ...(isTeam ? { roster: teamPlayers.map((p) => (askShirt ? p : { name: p.name, gender: p.gender })) } : {}),
         player_email: email.trim() || null,
         phone: phone.trim(),
         club_name: clubName.trim() || null,
@@ -329,7 +345,7 @@ export default function RegisterPage() {
         custom_field_values: customValues,
         player_id: isPlayer ? user.id : null,
         photo_path: askIdPhoto ? player1PhotoPath : null,
-        ...(askShirt ? { player1_shirt_size: player1Shirt || null, player2_shirt_size: isDoubles ? player2Shirt || null : null } : {}),
+        ...(askShirt && !isTeam ? { player1_shirt_size: player1Shirt || null, player2_shirt_size: isDoubles ? player2Shirt || null : null } : {}),
         player2_photo_path: askIdPhoto && isDoubles ? player2PhotoPath : null,
         payment_proof_path: isWaitlist ? null : paymentProofPath,
       });
@@ -433,7 +449,7 @@ export default function RegisterPage() {
           </span>
           <h1 className="mt-4 font-display text-xl font-bold text-ink-900">{isWaitlist ? "You're on the waiting list" : "You're registered!"}</h1>
           <p className="mt-2 text-sm text-ink-600">
-            {player1Name}
+            {isTeam ? `Team ${player1Name}` : player1Name}
             {isDoubles && player2Name ? ` & ${player2Name}` : ''}, your {isWaitlist ? 'waiting-list entry' : 'registration'} for{' '}
             <strong>{selectedCategory?.name}</strong> in {event.name} has been submitted.
           </p>
@@ -456,7 +472,10 @@ export default function RegisterPage() {
           {registrationId && (
             <div className="mt-5 rounded-2xl bg-brand-50 p-4 text-left ring-1 ring-brand-100">
               <p className="text-sm font-bold text-ink-900">Check your status anytime</p>
-              <p className="mt-0.5 text-xs text-ink-600">Save this link. It shows if you’re confirmed, waitlisted or refunded, even if the player list is hidden.</p>
+              <p className="mt-0.5 text-xs text-ink-600">
+                Save this link. It shows if you’re confirmed, waitlisted or refunded, even if the player list is hidden.
+                {isTeam && ' You can also add or change your team’s players there.'}
+              </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <Link
                   to={statusPath(linkBase, registrationId)}
@@ -599,22 +618,46 @@ export default function RegisterPage() {
                   <Users size={14} /> {selectedCategory?.match_type} — enter both players on the team.
                 </div>
               )}
+              {isTeam && (
+                <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-3.5 py-2.5 text-xs font-semibold text-brand-700">
+                  <Users size={14} className="shrink-0" /> Team Event: enter your team name and players. At least 2 men and 2 women, up to {teamMax}{' '}
+                  players.
+                </div>
+              )}
               {isRandomPartner && (
                 <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-3.5 py-2.5 text-xs font-semibold text-brand-700">
                   <Shuffle size={14} className="shrink-0" /> Random partner — register just yourself. Your partner is drawn by the organizer before
                   play.
                 </div>
               )}
-              <FormField label={isDoubles ? 'Player 1 name' : 'Full name'} required error={missing.player1Name}>
+              <FormField
+                label={isTeam ? 'Team name' : isDoubles ? 'Player 1 name' : 'Full name'}
+                required
+                hint={isTeam ? 'Shown on the match list and scoreboard, e.g. Team Rivera.' : undefined}
+                error={missing.player1Name}
+              >
                 <input
                   value={player1Name}
                   onChange={(e) => setPlayer1Name(e.target.value)}
-                  autoComplete="name"
+                  autoComplete={isTeam ? 'off' : 'name'}
                   autoCapitalize="words"
                   aria-invalid={Boolean(missing.player1Name)}
                   className={fieldClass('player1Name')}
                 />
               </FormField>
+              {isTeam && (
+                <div className="flex flex-col gap-1.5">
+                  <TeamRosterEditor
+                    value={rosterRows}
+                    onChange={setRosterRows}
+                    max={teamMax}
+                    shirtSizes={askShirt ? offeredShirtSizes(event) : null}
+                    error={missing.roster}
+                    idPrefix="signup-roster"
+                  />
+                  <p className="text-[11px] text-ink-400">Don’t know everyone yet? Leave them blank and add them later from your status link.</p>
+                </div>
+              )}
               {levels.length > 0 && (
                 <LevelPicker levels={levels} value={chosenLevel} onChange={setLevel} error={missing.level} />
               )}
@@ -634,7 +677,7 @@ export default function RegisterPage() {
                 <>
                   <ProfilePublicNotice required />
                   <ProfileLinkField
-                    label={isDoubles ? 'Player 1 Facebook or social media profile' : 'Facebook or social media profile'}
+                    label={isTeam ? 'Team captain’s Facebook or social media profile' : isDoubles ? 'Player 1 Facebook or social media profile' : 'Facebook or social media profile'}
                     value={player1Profile}
                     onChange={setPlayer1Profile}
                     required
@@ -659,11 +702,16 @@ export default function RegisterPage() {
                 </div>
               )}
               {askEmail && (
-                <FormField label="Email" required error={missing.email}>
+                <FormField label={isTeam ? 'Team captain’s email' : 'Email'} required error={missing.email}>
                   <input type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(missing.email)} className={fieldClass('email')} />
                 </FormField>
               )}
-              <FormField label="Phone number" required hint="Required — the fastest way for the organizer to reach you." error={missing.phone}>
+              <FormField
+                label={isTeam ? 'Team captain’s phone number' : 'Phone number'}
+                required
+                hint="Required — the fastest way for the organizer to reach you."
+                error={missing.phone}
+              >
                 <input type="tel" autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(missing.phone)} className={fieldClass('phone')} />
               </FormField>
               {askRating && (
@@ -689,7 +737,7 @@ export default function RegisterPage() {
               <FormField label="Address" hint="Optional">
                 <input value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="street-address" className={inputClass} />
               </FormField>
-              {askShirt && (
+              {askShirt && !isTeam && (
                 <ShirtSizeField
                   sizes={offeredShirtSizes(event)}
                   photos={event.shirt_photos || []}
@@ -705,7 +753,7 @@ export default function RegisterPage() {
               {askIdPhoto && (
                 <>
                 <FormField
-                  label={isDoubles ? 'Player 1 ID photo' : 'ID photo'}
+                  label={isTeam ? 'Team captain’s ID photo' : isDoubles ? 'Player 1 ID photo' : 'ID photo'}
                   required
                   hint="Required — for identity confirmation."
                   error={missing.player1Photo}

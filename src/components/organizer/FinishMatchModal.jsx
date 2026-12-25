@@ -5,6 +5,7 @@ import ScoreEntry from './ScoreEntry';
 import { useToast } from '../../context/ToastContext';
 import { checkScores } from '../../utils/scoreEntry';
 import { matchLevelLabel } from '../../data/playoffApi';
+import { matchCodeSuffix } from '../../utils/teamTies';
 
 // Finish on a live court card: the same large, name-beside-box score entry
 // as Log score, instead of two tiny unlabelled boxes on the card.
@@ -31,7 +32,7 @@ export default function FinishMatchModal({ match, categoryName, onSave, onClose 
   };
 
   return (
-    <Modal open onClose={saving ? () => {} : onClose} title={`Finish match${match.match_code ? ` — ${match.match_code}` : ''}`} icon={Square} maxWidth="max-w-md">
+    <Modal open onClose={saving ? () => {} : onClose} title={`Finish match${matchCodeSuffix(match)}`} icon={Square} maxWidth="max-w-md">
       <div className="flex flex-col gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-brand-600">

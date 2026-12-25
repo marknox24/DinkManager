@@ -5,6 +5,7 @@ import { useToast } from '../../context/ToastContext';
 import { teamLabel } from '../../utils/match';
 import { FORFEIT_POINTS } from '../../utils/forfeit';
 import { matchLevelLabel } from '../../data/playoffApi';
+import { matchCodeSuffix } from '../../utils/teamTies';
 
 // Closes a match nobody will finish. No umpire is asked for, since nobody
 // officiated it. onSave receives the winner's team id, or null for a double
@@ -33,7 +34,7 @@ export default function ForfeitModal({ match, categoryName, onSave, onClose }) {
   };
 
   return (
-    <Modal open onClose={onClose} title={`Record forfeit${match.match_code ? ` — ${match.match_code}` : ''}`} icon={Flag} maxWidth="max-w-sm">
+    <Modal open onClose={onClose} title={`Record forfeit${matchCodeSuffix(match)}`} icon={Flag} maxWidth="max-w-sm">
       <div className="flex flex-col gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-brand-600">

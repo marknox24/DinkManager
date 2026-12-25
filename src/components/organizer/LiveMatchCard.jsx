@@ -6,6 +6,8 @@ import { useUmpireDesk } from '../../hooks/useUmpireDesk';
 import { liveElapsedSeconds, teamLabel } from '../../utils/match';
 import { formatElapsed } from '../../utils/format';
 import { matchLevelLabel } from '../../data/playoffApi';
+import { teamWithLineup } from '../../utils/teamRoster';
+import { slotLabel } from '../../utils/teamTies';
 import TransferBadge from './TransferBadge';
 import FinishMatchModal from './FinishMatchModal';
 import PhoneMatchModal from './PhoneMatchModal';
@@ -21,13 +23,17 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
   const [isFinishing, setIsFinishing] = useState(false);
 
   const elapsed = liveElapsedSeconds(match, now);
+  // Team Event: which of the tie's three matches, and who is playing it.
+  const levelText = match.tie_slot ? `${matchLevelLabel(match)} · ${slotLabel(match.tie_slot)}` : matchLevelLabel(match);
+  const nameA = match.tie_slot ? teamWithLineup(match.team_a?.player1_name, match.lineup_a) : teamLabel(match.team_a);
+  const nameB = match.tie_slot ? teamWithLineup(match.team_b?.player1_name, match.lineup_b) : teamLabel(match.team_b);
   const isPaused = !match.running_since;
 
   const openFinish = () => setIsFinishing(true);
   // Matches sent to an umpire's phone show its live score instead of the
   // on-this-device scorer (the organizer can still Finish to override).
   const phoneScored = Boolean(match.umpire_stage);
-  const phoneLabel = liveScoreLabel(match.live_score, { doubles: Boolean(match.team_a?.player2_name || match.team_b?.player2_name) });
+  const phoneLabel = liveScoreLabel(match.live_score, { doubles: Boolean(match.tie_slot || match.team_a?.player2_name || match.team_b?.player2_name) });
   // Has the phone gone quiet (no signal)? From the umpire desk poll.
   const { phones, skewMs } = useUmpireDesk();
   const phone = phoneScored ? phones.find((p) => p.match_id === match.id) : null;
@@ -56,8 +62,8 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
       <div className={`absolute inset-x-0 top-0 h-1 ${isPaused ? 'bg-ink-300' : 'bg-brand-600'}`} />
 
       <div className="flex items-center justify-between gap-1.5">
-        <span className="min-w-0 truncate text-[10px] font-bold text-brand-700" title={`${categoryName}: ${matchLevelLabel(match)}`}>
-          {categoryName}: {matchLevelLabel(match)}
+        <span className="min-w-0 truncate text-[10px] font-bold text-brand-700" title={`${categoryName}: ${levelText}`}>
+          {categoryName}: {levelText}
         </span>
         <span
           className={`flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[11px] font-black tabular-nums ${
@@ -70,8 +76,8 @@ export default function LiveMatchCard({ match, now, categoryName, onTogglePause,
         </span>
       </div>
 
-      <div className="mt-1 line-clamp-2 text-[11px] font-bold leading-snug text-ink-900" title={`${teamLabel(match.team_a)} vs ${teamLabel(match.team_b)}`}>
-        {teamLabel(match.team_a)} <span className="font-medium text-ink-400">vs</span> {teamLabel(match.team_b)}
+      <div className="mt-1 line-clamp-2 text-[11px] font-bold leading-snug text-ink-900" title={`${nameA} vs ${nameB}`}>
+        {nameA} <span className="font-medium text-ink-400">vs</span> {nameB}
       </div>
       {(match.transfer_id || match.team_a?.transferred_in_at || match.team_b?.transferred_in_at) && (
         <div className="mt-1 flex">

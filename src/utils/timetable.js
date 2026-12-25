@@ -384,6 +384,10 @@ export function buildTimetable({ event, categories, matches, now = Date.now() })
       stageMatchCount: i.stageMatchCount ?? null,
       teamA: i.teamA,
       teamB: i.teamB,
+      // Team Event: which of the meeting's three matches, and who played it.
+      tieSlot: i.match?.tie_slot ?? null,
+      lineupA: i.match?.lineup_a ?? null,
+      lineupB: i.match?.lineup_b ?? null,
       scoreA: i.match?.score_a ?? null,
       scoreB: i.match?.score_b ?? null,
       winnerTeamId: i.match?.winner_team_id ?? null,

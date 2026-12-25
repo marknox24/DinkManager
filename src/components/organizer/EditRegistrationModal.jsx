@@ -6,6 +6,14 @@ import Select from '../ui/Select';
 import ProfileLinkField from '../ui/ProfileLinkField';
 import { isValidProfileUrl, normalizeProfileUrl } from '../../utils/socialProfile';
 import { levelsOf, playerLevel, toneFor } from '../../utils/partnerLevels';
+import TeamRosterEditor from '../teams/TeamRosterEditor';
+import { isTeamEvent, normalizeRoster, rosterMax, rosterProblems, starterRoster, TEAM_MIN } from '../../utils/teamRoster';
+
+// The saved roster as editor rows: at least the 4 starter rows.
+function rosterRowsOf(registration) {
+  const saved = normalizeRoster(registration.roster);
+  return saved.length >= TEAM_MIN ? saved : [...saved, ...starterRoster().slice(saved.length)];
+}
 
 function isDoublesFormat(matchType) {
   return /doubles/i.test(matchType || '');
@@ -30,6 +38,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
   const [shirt2, setShirt2] = useState(registration.player2_shirt_size || '');
   const [rating, setRating] = useState(registration.player_rating == null ? '' : String(registration.player_rating));
   const [level, setLevel] = useState(registration.player_level || '');
+  const [rosterRows, setRosterRows] = useState(() => rosterRowsOf(registration));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -46,6 +55,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
     setShirt2(registration.player2_shirt_size || '');
     setRating(registration.player_rating == null ? '' : String(registration.player_rating));
     setLevel(registration.player_level || '');
+    setRosterRows(rosterRowsOf(registration));
   }, [registration]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
@@ -58,6 +68,11 @@ export default function EditRegistrationModal({ registration, categories, inBrac
   const chosenLevel = playerLevel({ player_level: level }, levels) || '';
   const levelChanged = chosenLevel.toLowerCase() !== (registration.player_level || '').toLowerCase();
   const isDoubles = isDoublesFormat(selectedCategory?.match_type) && !isRandomPartner;
+  // Team Event: the team name and its players. The organizer can always
+  // change players, even after the team has started playing.
+  const isTeam = isTeamEvent(selectedCategory);
+  const teamMax = rosterMax(selectedCategory);
+  const rosterBlocker = isTeam ? rosterProblems(rosterRows, teamMax).find((p) => /twice|at most/.test(p)) : '';
   const ratingValue = rating.trim() === '' ? null : Number(rating);
   const ratingOk = ratingValue == null || (Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10);
 
@@ -79,17 +94,18 @@ export default function EditRegistrationModal({ registration, categories, inBrac
         player2_social_url: isDoubles ? normalizeProfileUrl(profile2) : null,
         ...(isRandomPartner || registration.player_rating != null ? { player_rating: ratingValue == null ? null : Math.round(ratingValue * 100) / 100 } : {}),
         ...(levels.length && levelChanged ? { player_level: chosenLevel || null } : {}),
-        ...(shirtSizes ? { player1_shirt_size: shirt1 || null, player2_shirt_size: isDoubles ? shirt2 || null : null } : {}),
+        ...(shirtSizes && !isTeam ? { player1_shirt_size: shirt1 || null, player2_shirt_size: isDoubles ? shirt2 || null : null } : {}),
+        ...(isTeam ? { roster: normalizeRoster(rosterRows) } : {}),
       });
     } finally {
       setSaving(false);
     }
   };
 
-  const canSave = ratingOk && player1.trim() && (!isDoubles || player2.trim()) && isValidProfileUrl(profile1) && (!isDoubles || isValidProfileUrl(profile2));
+  const canSave = !rosterBlocker && ratingOk && player1.trim() && (!isDoubles || player2.trim()) && isValidProfileUrl(profile1) && (!isDoubles || isValidProfileUrl(profile2));
 
   return (
-    <Modal open onClose={onClose} title="Edit registration" icon={UserCog} maxWidth="max-w-lg">
+    <Modal open onClose={onClose} title={isTeam ? 'Edit team' : 'Edit registration'} icon={UserCog} maxWidth="max-w-lg">
       <div className="flex flex-col gap-4">
         <FormField label="Category">
           <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={inBracket} className={`${inputClass} disabled:bg-ink-50 disabled:text-ink-500`}>
@@ -113,9 +129,20 @@ export default function EditRegistrationModal({ registration, categories, inBrac
           )}
         </FormField>
 
-        <FormField label={isDoubles ? 'Player 1 name' : 'Player name'}>
+        <FormField label={isTeam ? 'Team name' : isDoubles ? 'Player 1 name' : 'Player name'}>
           <input value={player1} onChange={(e) => setPlayer1(e.target.value)} className={inputClass} />
         </FormField>
+
+        {isTeam && (
+          <TeamRosterEditor
+            value={rosterRows}
+            onChange={setRosterRows}
+            max={teamMax}
+            shirtSizes={shirtSizes}
+            error={rosterBlocker || undefined}
+            idPrefix="edit-roster"
+          />
+        )}
 
         {isDoubles && (
           <FormField label="Player 2 name">
@@ -174,11 +201,11 @@ export default function EditRegistrationModal({ registration, categories, inBrac
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <ProfileLinkField label={isDoubles ? 'Player 1 profile link' : 'Profile link'} value={profile1} onChange={setProfile1} hint="Facebook or other social media" />
+          <ProfileLinkField label={isTeam ? 'Captain’s profile link' : isDoubles ? 'Player 1 profile link' : 'Profile link'} value={profile1} onChange={setProfile1} hint="Facebook or other social media" />
           {isDoubles && <ProfileLinkField label="Player 2 profile link" value={profile2} onChange={setProfile2} hint="Facebook or other social media" />}
         </div>
 
-        {shirtSizes && (
+        {shirtSizes && !isTeam && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {[
               [isDoubles ? 'Player 1 T-shirt size' : 'T-shirt size', shirt1, setShirt1],

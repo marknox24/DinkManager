@@ -10,6 +10,8 @@ import UmpirePicker from './UmpirePicker';
 import { TransferMatchNote } from './TransferBadge';
 import { AwayChip } from './UmpireBreakBits';
 import { useNow } from '../../hooks/useNow';
+import LineupPicker from '../teams/LineupPicker';
+import { autoLineup, lineupNeeded, lineupProblem, tieSlot } from '../../utils/teamRoster';
 
 // Umpires on a break don't appear in the picker; say who and for how long,
 // so the organizer isn't left wondering where they went.
@@ -50,10 +52,30 @@ export default function StartMatchModal({
   workload,
   phoneUmpireIds = null,
   awayUmpires = [],
+  rosters = null,
   onStart,
   onClose,
 }) {
   const { pushToast } = useToast();
+  // Team Event: who plays this match for each team, picked from the team's
+  // players (filled in when only one pair is possible).
+  const slotKey = match.tie_slot || null;
+  const rosterA = rosters?.get(match.team_a_id) || [];
+  const rosterB = rosters?.get(match.team_b_id) || [];
+  const [lineupA, setLineupA] = useState(() => (Array.isArray(match.lineup_a) && match.lineup_a.length ? match.lineup_a : slotKey && autoLineup(slotKey, rosterA)) || ['', '']);
+  const [lineupB, setLineupB] = useState(() => (Array.isArray(match.lineup_b) && match.lineup_b.length ? match.lineup_b : slotKey && autoLineup(slotKey, rosterB)) || ['', '']);
+  const lineupError = (() => {
+    if (!slotKey) return '';
+    for (const [team, roster, lineup] of [
+      [match.team_a, rosterA, lineupA],
+      [match.team_b, rosterB, lineupB],
+    ]) {
+      if (!lineupNeeded(slotKey, roster)) continue;
+      const problem = lineupProblem(slotKey, lineup, roster);
+      if (problem) return `${team?.player1_name || 'Team'}: ${problem}`;
+    }
+    return '';
+  })();
   const ownCourtBusy = bracketCourt != null && !availableCourts.includes(bracketCourt);
   const defaultCourt = () => {
     if (bracketCourt != null) return ownCourtBusy ? '' : String(bracketCourt);
@@ -82,6 +104,10 @@ export default function StartMatchModal({
   const canStart = availableCourts.length > 0 && availableUmpires.length > 0;
 
   const handleStart = async () => {
+    if (lineupError) {
+      pushToast(lineupError, 'error');
+      return;
+    }
     if (!court) {
       pushToast('Select a court', 'error');
       return;
@@ -99,7 +125,18 @@ export default function StartMatchModal({
     }
     setStarting(true);
     try {
-      await onStart(match, { court: parseInt(court, 10), umpire_name: umpireName, umpire_id: chosen?.id, toPhone: sendToPhone });
+      await onStart(match, {
+        court: parseInt(court, 10),
+        umpire_name: umpireName,
+        umpire_id: chosen?.id,
+        toPhone: sendToPhone,
+        ...(slotKey
+          ? {
+              lineup_a: lineupNeeded(slotKey, rosterA) ? lineupA : null,
+              lineup_b: lineupNeeded(slotKey, rosterB) ? lineupB : null,
+            }
+          : {}),
+      });
     } catch (e) {
       pushToast(e.message, 'error');
     } finally {
@@ -108,11 +145,18 @@ export default function StartMatchModal({
   };
 
   return (
-    <Modal open onClose={onClose} title={`Start match${match.match_code ? ` — ${match.match_code}` : ''}`} icon={Play} maxWidth="max-w-sm">
+    <Modal
+      open
+      onClose={onClose}
+      title={slotKey ? `Start ${tieSlot(slotKey)?.label} doubles` : `Start match${match.match_code ? ` — ${match.match_code}` : ''}`}
+      icon={Play}
+      maxWidth={slotKey ? 'max-w-md' : 'max-w-sm'}
+    >
       <div className="flex flex-col gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-brand-600">
             {categoryName}: {matchLevelLabel(match)}
+            {slotKey ? ` · ${match.match_code?.replace(/-[1-3]$/, '')}` : ''}
           </p>
           <p className="text-sm text-ink-600">
             <span className="font-semibold text-ink-800">{teamLabel(match.team_a)}</span>
@@ -121,6 +165,14 @@ export default function StartMatchModal({
           </p>
           <TransferMatchNote match={match} />
         </div>
+
+        {slotKey && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-ink-100 bg-ink-50/50 p-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Who plays · {tieSlot(slotKey)?.label}</p>
+            <LineupPicker slotKey={slotKey} teamName={match.team_a?.player1_name || 'Team A'} roster={rosterA} value={lineupA} onChange={setLineupA} idPrefix="lineup-a" />
+            <LineupPicker slotKey={slotKey} teamName={match.team_b?.player1_name || 'Team B'} roster={rosterB} value={lineupB} onChange={setLineupB} idPrefix="lineup-b" />
+          </div>
+        )}
 
         {availableCourts.length === 0 ? (
           <p className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-600">
@@ -147,7 +199,7 @@ export default function StartMatchModal({
                   setCourt(e.target.value);
                 }}
                 className={inputClass}
-                autoFocus
+                autoFocus={!slotKey}
               >
                 <option value="" disabled>
                   Select court

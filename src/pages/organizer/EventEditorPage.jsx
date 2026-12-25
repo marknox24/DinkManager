@@ -325,6 +325,7 @@ export default function EventEditorPage() {
         ...('elim_lower_prize' in cat ? { elim_lower_prize: (cat.elim_lower_prize || '').trim().slice(0, 40) || null } : {}),
         ...('random_partner' in cat ? { random_partner: !!cat.random_partner && /doubles/i.test(cat.match_type || '') } : {}),
         ...('partner_balance' in cat ? { partner_balance: !!cat.partner_balance } : {}),
+        ...('team_roster_max' in cat ? { team_roster_max: Math.min(6, Math.max(4, Number(cat.team_roster_max) || 6)) } : {}),
         ...('ask_rating' in cat ? { ask_rating: ['optional', 'required'].includes(cat.ask_rating) ? cat.ask_rating : 'off' } : {}),
         ...('partner_levels' in cat ? { partner_levels: Array.isArray(cat.partner_levels) && cat.partner_levels.length ? cat.partner_levels : null } : {}),
         ...('partner_blocked' in cat ? { partner_blocked: Array.isArray(cat.partner_blocked) && cat.partner_blocked.length ? cat.partner_blocked : null } : {}),

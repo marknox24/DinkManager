@@ -3,6 +3,9 @@ import { isDoubleForfeit, matchIsDecided, resolveFixture } from '../utils/forfei
 import { compareMatchCode } from '../utils/match';
 import { arePoolsReady } from '../utils/scheduling';
 import { rankTeams, isTiedAtCut, applyManualOrder } from '../utils/standings';
+import { isTeamEvent } from '../utils/teamRoster';
+import { collapseTieMatches } from '../utils/teamTies';
+import { insertTieMatches } from './bracketsApi';
 // The pure ladder-derivation logic lives in utils/playoffLadder.js (no
 // Supabase import) so utils/bracketTree.js and anything else that only
 // needs the pure math can import it without pulling this file's `supabase`
@@ -106,7 +109,8 @@ export async function getPlayoffStatus(categoryId) {
   if (poBracket) {
     const { data, error } = await supabase.from('matches').select('*').eq('bracket_id', poBracket.id);
     if (error) throw error;
-    poMatches = data;
+    // Team Event: a stage is made of meetings (best of 3), not their matches.
+    poMatches = collapseTieMatches(data);
   }
 
   const poolsReady = await arePoolsComplete(poolBrackets.map((b) => b.id));
@@ -157,7 +161,7 @@ async function loadPoolRanker(poolBracketIds) {
   const ids = [...poolBracketIds];
   if (ids.length === 0) return (teams) => rankTeams(teams);
   const [{ data: matches, error: mErr }, { data: brackets, error: bErr }] = await Promise.all([
-    supabase.from('matches').select('bracket_id, team_a_id, team_b_id, score_a, score_b, winner_team_id, status').in('bracket_id', ids).eq('status', 'completed'),
+    supabase.from('matches').select('bracket_id, team_a_id, team_b_id, score_a, score_b, winner_team_id, status, tie_id, tie_slot, match_code, started_at').in('bracket_id', ids).eq('status', 'completed'),
     // select('*'): manual_order only exists once add_manual_standings.sql ran.
     supabase.from('brackets').select('*').in('id', ids),
   ]);
@@ -178,7 +182,7 @@ async function arePoolsComplete(poolBracketIds) {
   if (poolBracketIds.length === 0) return { ok: false, reason: 'No pools have been drawn yet.' };
   const [{ data: teams, error: teamErr }, { data: matches, error: matchErr }] = await Promise.all([
     supabase.from('teams').select('id, bracket_id, withdrawn_at').in('bracket_id', poolBracketIds),
-    supabase.from('matches').select('id, bracket_id, team_a_id, team_b_id, status').in('bracket_id', poolBracketIds),
+    supabase.from('matches').select('id, bracket_id, team_a_id, team_b_id, status, tie_id, winner_team_id, score_a, score_b, match_code, started_at').in('bracket_id', poolBracketIds),
   ]);
   if (teamErr) throw teamErr;
   if (matchErr) throw matchErr;
@@ -232,8 +236,10 @@ const loserSide = (m) =>
 // once every one of them has a result.
 async function loadDecidedStage(poBracket, prior, priorLevel) {
   if (!poBracket) throw new Error('Generate the earlier playoff stages first.');
-  const { data: priorMatches, error } = await supabase.from('matches').select('*').eq('bracket_id', poBracket.id).eq('playoff_stage', prior);
+  const { data: rawMatches, error } = await supabase.from('matches').select('*').eq('bracket_id', poBracket.id).eq('playoff_stage', prior);
   if (error) throw error;
+  // Team Event: each meeting's winner moves on, not each match's.
+  const priorMatches = collapseTieMatches(rawMatches);
   priorMatches.sort((a, b) => compareMatchCode(a.match_code, b.match_code));
   if (priorMatches.length !== priorLevel?.matchCount || !priorMatches.every(matchIsDecided)) {
     throw new Error(`${PLAYOFF_STAGES[prior].label} isn't finished yet.`);
@@ -654,6 +660,17 @@ export async function generateStageMatches(categoryId, kind, { replace = false, 
       match_code: stageMatchCode(kind, i + 1),
     };
   });
+  // Team Event: each knockout meeting is best of 3 (Women's, then Men's;
+  // Mixed only at 1-1 -- the database marks it "not needed" otherwise).
+  if (isTeamEvent(category)) {
+    try {
+      return await insertTieMatches(rows, { bestOf: 3 });
+    } catch (e) {
+      // The ties' (bracket, code) key: another organizer got there first.
+      if (e?.code === '23505') throw new Error(`${level.label} has already been generated.`);
+      throw e;
+    }
+  }
   const { data, error } = await supabase.from('matches').upsert(rows, { onConflict: 'bracket_id,match_code', ignoreDuplicates: true }).select();
   if (error) throw error;
   // Nothing written means another organizer's identical request got in first.

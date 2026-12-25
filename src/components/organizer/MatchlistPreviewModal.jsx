@@ -12,6 +12,7 @@ import { SAMPLE_SEQUENCES, sequenceFor } from '../../utils/matchSequence';
 import { loadMySequences, saveMySequence } from '../../data/matchSequencesApi';
 import { useToast } from '../../context/ToastContext';
 import SequenceEditorModal from './SequenceEditorModal';
+import { collapseTieMatches } from '../../utils/teamTies';
 
 // One view of a category's matchlist, in two modes picked automatically:
 //   - Plan (no matches generated yet): exactly what "Generate" will create —
@@ -92,7 +93,9 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
     if (!data) return null;
     const { plan: p } = data;
     // Plan rows are all upcoming; real matches carry their own status.
-    const allRows = (!onRebuild && data.matches) || p.rows.map((r) => ({ ...r, id: r.match_code }));
+    // Team Event: one row per meeting, not its three matches.
+    const real = !onRebuild && data.matches ? (p.teamEvent ? collapseTieMatches(data.matches) : data.matches) : null;
+    const allRows = real || p.rows.map((r) => ({ ...r, id: r.match_code }));
     const teamById = new Map(p.teams.map((t) => [t.id, t]));
     const { byTeam } = matchCounts(allRows);
     const sections = p.brackets.map((b) => {
@@ -233,7 +236,10 @@ export default function MatchlistPreviewModal({ category, event, onCategoryChang
               <div>
                 <p className="font-display text-sm font-bold uppercase tracking-wide text-ink-900">{category.name}</p>
                 <p className="text-xs text-ink-500">
-                  {view.teamCount} {view.teamCount === 1 ? 'team' : 'teams'} · {view.total} total {view.total === 1 ? 'match' : 'matches'}
+                  {view.teamCount} {view.teamCount === 1 ? 'team' : 'teams'} ·{' '}
+                  {plan.teamEvent
+                    ? `${view.total} ${view.total === 1 ? 'meeting' : 'meetings'} (${view.total * 3} matches: Women’s, Men’s and Mixed each)`
+                    : `${view.total} total ${view.total === 1 ? 'match' : 'matches'}`}
                   {isTemplate
                     ? ` · ${plan.template.label}`
                     : isRR

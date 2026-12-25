@@ -748,3 +748,24 @@ test('a bye recipient who withdraws after the draw still loses their slot by wal
   assert.equal(fixture.winner_team_id, 't1');
   assert.equal(fixture.auto_forfeit_team_id, 't7');
 });
+
+test('Team Event: a best-of-3 meeting is one box with matches won, and its winner moves on', async () => {
+  const { podiumFromTree } = await import('./podium.js');
+  const category = { id: 'c1', format: 'Single Elimination' };
+  const sub = (code, slot, over) =>
+    m({ id: code, match_code: code, tie_id: 't1', tie_slot: slot, team_a_id: 'Lions', team_b_id: 'Hawks', finished_at: `2026-12-25T10:0${code.at(-1)}:00Z`, ...over });
+  const matches = [
+    sub('A1-1', 'womens', { status: 'completed', score_a: 11, score_b: 6, winner_team_id: 'Lions' }),
+    sub('A1-2', 'mens', { status: 'completed', score_a: 11, score_b: 9, winner_team_id: 'Lions' }),
+    // Not needed after 2-0: canceled by the database.
+    sub('A1-3', 'mixed', { status: 'canceled' }),
+  ];
+  const { trees } = buildBracketTreesForCategory(category, matches, [teamRow('Lions'), teamRow('Hawks', { seed: 2 })]);
+  const box = trees[0].rounds.at(-1).matches[0];
+  assert.equal(box.matchCode, 'A1');
+  assert.equal(box.scoreA, 2);
+  assert.equal(box.scoreB, 0);
+  assert.equal(box.winnerSide, 'a');
+  assert.equal(box.status, 'completed');
+  assert.equal(podiumFromTree(trees[0]).places[0].names[0], 'Lions');
+});

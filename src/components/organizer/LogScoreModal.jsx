@@ -9,6 +9,7 @@ import { useToast } from '../../context/ToastContext';
 import { resultTag } from '../../utils/match';
 import { checkScores } from '../../utils/scoreEntry';
 import { matchLevelLabel } from '../../data/playoffApi';
+import { matchCodeSuffix } from '../../utils/teamTies';
 
 // Editing a result also offers Clear result, for a score logged by mistake:
 // a result needs a winner, so Edit score can't take a match back to 0-0.
@@ -57,7 +58,7 @@ export default function LogScoreModal({ match, categoryName, umpires, workload, 
     <Modal
       open
       onClose={onClose}
-      title={`${isForfeit ? 'Replace forfeit with played score' : isEditing ? 'Edit score' : 'Log score'}${match.match_code ? ` — ${match.match_code}` : ''}`}
+      title={`${isForfeit ? 'Replace forfeit with played score' : isEditing ? 'Edit score' : 'Log score'}${matchCodeSuffix(match)}`}
       icon={Trophy}
       maxWidth="max-w-md"
     >

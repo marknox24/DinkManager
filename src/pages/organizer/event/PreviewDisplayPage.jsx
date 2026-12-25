@@ -34,7 +34,7 @@ import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { formatDuration } from '../../../utils/format';
 import { isKnockoutFormat } from '../../../utils/formats';
 import { usableCourts } from '../../../utils/courts';
-import { matchResultLabel, teamLabel } from '../../../utils/match';
+import { matchResultLabel, sideLabel, teamLabel } from '../../../utils/match';
 import { applyManualOrder, hasManualOrder, rankWithWithdrawn } from '../../../utils/standings';
 import { matchLevelLabel } from '../../../data/playoffApi';
 import { categoryLadder } from '../../../utils/playoffLadder';
@@ -44,6 +44,7 @@ import { PartnerReveal, usePartnerDraw } from '../../../components/brackets/Part
 import { revealDurationMs } from '../../../utils/partnerDraw';
 import { podiumFromStandings, podiumFromTree } from '../../../utils/podium';
 import PodiumBar from '../../../components/brackets/PodiumBar';
+import { collapseTieMatches, slotLabel, tieScores } from '../../../utils/teamTies';
 
 // Live data (brackets/teams/matches/live courts) polls this often. The
 // event/category/sponsors barely change during a tournament, so they're
@@ -446,11 +447,17 @@ export default function PreviewDisplayPage() {
       .filter(Boolean);
   }, [category, categoryTrees, standingsByBracket, matches]);
 
-  const nextMatches = useMemo(() => matches.filter((m) => m.status === 'scheduled').slice(0, 3), [matches]);
+  // A knockout meeting's Mixed is only played at 1-1, so it isn't "next" before then.
+  const nextMatches = useMemo(() => {
+    const tieNow = tieScores(matches);
+    const waits = (m) => m.tie_slot === 'mixed' && m.playoff_stage && !(tieNow.get(m.tie_id)?.a === 1 && tieNow.get(m.tie_id)?.b === 1);
+    return matches.filter((m) => m.status === 'scheduled' && !waits(m)).slice(0, 3);
+  }, [matches]);
 
   const recentWinners = useMemo(
     () =>
-      matches
+      // Team Event: the meetings won, not each of their matches.
+      collapseTieMatches(matches)
         .filter((m) => m.status === 'completed' && m.winner_team_id)
         .sort((a, b) => new Date(b.finished_at || b.created_at).getTime() - new Date(a.finished_at || a.created_at).getTime())
         .slice(0, 3),
@@ -536,25 +543,26 @@ export default function PreviewDisplayPage() {
           <div className="mt-1">
             <div className="truncate text-[9px] font-bold uppercase tracking-wide text-emerald-600">
               {m.category_name}: {matchLevelLabel(m)}
+              {m.tie_slot ? ` · ${slotLabel(m.tie_slot)}` : ''}
             </div>
             {hasLiveScore(m) ? (
               // Live point score from the umpire's phone (as fresh as the
               // snapshot, ~10-15 s).
               <div className="mt-0.5 text-[11px] font-bold leading-snug text-ink-900">
                 <div className="flex items-center gap-1.5">
-                  <span className="min-w-0 flex-1 truncate">{teamLabel(m.team_a)}</span>
+                  <span className="min-w-0 flex-1 truncate">{sideLabel(m, 'a')}</span>
                   <span className="text-base font-black tabular-nums text-emerald-700">{m.live_score.a}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="min-w-0 flex-1 truncate">{teamLabel(m.team_b)}</span>
+                  <span className="min-w-0 flex-1 truncate">{sideLabel(m, 'b')}</span>
                   <span className="text-base font-black tabular-nums text-emerald-700">{m.live_score.b}</span>
                 </div>
               </div>
             ) : (
               <div className="mt-0.5 text-[11px] font-bold leading-snug text-ink-900">
-                <div className="truncate">{teamLabel(m.team_a)}</div>
+                <div className="truncate">{sideLabel(m, 'a')}</div>
                 <div className="text-[9px] font-semibold uppercase tracking-wide text-emerald-500">vs</div>
-                <div className="truncate">{teamLabel(m.team_b)}</div>
+                <div className="truncate">{sideLabel(m, 'b')}</div>
               </div>
             )}
           </div>
@@ -879,10 +887,11 @@ export default function PreviewDisplayPage() {
                   <span className="max-w-full truncate rounded-full bg-violet-50 px-2 py-0.5 text-[9px] font-bold text-violet-700 sm:px-2.5 sm:py-1 sm:text-[10px]">
                     {isWide ? `${category?.name}: ` : ''}
                     {matchLevelLabel(m)}
+                    {m.tie_slot ? ` · ${slotLabel(m.tie_slot)}` : ''}
                   </span>
-                  <div className="text-[13px] font-bold leading-snug text-ink-900 sm:text-sm">{teamLabel(m.team_a)}</div>
+                  <div className="text-[13px] font-bold leading-snug text-ink-900 sm:text-sm">{sideLabel(m, 'a')}</div>
                   <div className="text-[10px] font-black uppercase tracking-widest text-brand-400">vs</div>
-                  <div className="text-[13px] font-bold leading-snug text-ink-900 sm:text-sm">{teamLabel(m.team_b)}</div>
+                  <div className="text-[13px] font-bold leading-snug text-ink-900 sm:text-sm">{sideLabel(m, 'b')}</div>
                 </div>
               )}
             />
@@ -908,7 +917,7 @@ export default function PreviewDisplayPage() {
                     </span>
                     <Trophy size={18} className="hidden text-amber-400 sm:block" />
                     <div className="text-[13px] font-extrabold leading-snug text-ink-900 sm:text-sm">{teamLabel(winner)}</div>
-                    <div className="font-mono text-sm font-bold tabular-nums text-brand-600">{matchResultLabel(m)}</div>
+                    <div className="font-mono text-sm font-bold tabular-nums text-brand-600">{m.tie_matches ? (winnerIsA ? `${m.wins_a}–${m.wins_b}` : `${m.wins_b}–${m.wins_a}`) : matchResultLabel(m)}</div>
                     <div className="text-[10px] leading-snug text-ink-400 sm:text-[11px]">def. {teamLabel(loser)}</div>
                   </div>
                 );

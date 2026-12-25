@@ -7,7 +7,7 @@ import { useToast } from '../../../context/ToastContext';
 import { useEventAccess } from '../../../context/EventAccessContext';
 import { useOrganizerLiveSync } from '../../../hooks/useOrganizerLiveSync';
 import { useOnlineOnlyGuard } from '../../../hooks/useConnectivity';
-import { teamLabel } from '../../../utils/match';
+import { sideLabel, teamLabel } from '../../../utils/match';
 import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLayout';
 import TransferBadge from '../../../components/organizer/TransferBadge';
 import TransferPlayerModal from '../../../components/organizer/TransferPlayerModal';
@@ -80,7 +80,7 @@ function SheetCard({ transfer, canEdit, onStatus }) {
             <li key={m.id} className="flex items-center gap-3 px-3 py-2">
               <span className="w-10 shrink-0 text-xs font-bold tabular-nums text-ink-700">{m.match_code}</span>
               <span className="min-w-0 flex-1 text-sm text-ink-800">
-                {teamLabel(m.team_a)} <span className="text-ink-400">vs</span> {teamLabel(m.team_b)}
+                {sideLabel(m, 'a')} <span className="text-ink-400">vs</span> {sideLabel(m, 'b')}
               </span>
               <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${state.tone}`}>{state.text}</span>
             </li>

@@ -20,7 +20,10 @@ export function tallyShirtSizes(registrations, sizes = ALL_SHIRT_SIZES) {
   let missing = 0;
   for (const r of registrations) {
     if (r.status === 'denied' || r.status === 'refunded') continue;
-    const players = r.player2_name ? [r.player1_shirt_size, r.player2_shirt_size] : [r.player1_shirt_size];
+    // A Team Event entry lists a shirt on each player of its roster.
+    const players = Array.isArray(r.roster) && r.roster.length
+      ? r.roster.map((p) => p?.shirt || null)
+      : r.player2_name ? [r.player1_shirt_size, r.player2_shirt_size] : [r.player1_shirt_size];
     for (const size of players) {
       if (size) counts.set(size, (counts.get(size) || 0) + 1);
       else missing += 1;
@@ -36,7 +39,9 @@ export function tallyShirtSizes(registrations, sizes = ALL_SHIRT_SIZES) {
 
 // "M" or "M · L" for a registration's players, or '' when none was given.
 export function shirtSizeLine(r) {
-  const sizes = r.player2_name ? [r.player1_shirt_size, r.player2_shirt_size] : [r.player1_shirt_size];
+  const sizes = Array.isArray(r.roster) && r.roster.length
+    ? r.roster.map((p) => p?.shirt || null)
+    : r.player2_name ? [r.player1_shirt_size, r.player2_shirt_size] : [r.player1_shirt_size];
   if (!sizes.some(Boolean)) return '';
   return sizes.map((s) => s || '—').join(' · ');
 }

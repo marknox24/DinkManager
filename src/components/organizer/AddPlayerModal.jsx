@@ -3,6 +3,8 @@ import { UserPlus } from 'lucide-react';
 import Modal from '../ui/Modal';
 import FormField, { inputClass } from '../ui/FormField';
 import Select from '../ui/Select';
+import TeamRosterEditor from '../teams/TeamRosterEditor';
+import { isTeamEvent, normalizeRoster, rosterMax, rosterProblems, starterRoster } from '../../utils/teamRoster';
 
 function isDoublesFormat(matchType) {
   return /doubles/i.test(matchType || '');
@@ -15,6 +17,7 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
   const [player2, setPlayer2] = useState('');
   const [clubName, setClubName] = useState('');
   const [rating, setRating] = useState('');
+  const [rosterRows, setRosterRows] = useState(starterRoster);
   const [saving, setSaving] = useState(false);
   const [addedCount, setAddedCount] = useState(0);
 
@@ -23,9 +26,13 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
   // on the Brackets page. The category is the player's level (3.0, 3.5...).
   const isRandomPartner = Boolean(selectedCategory?.random_partner);
   const isDoubles = isDoublesFormat(selectedCategory?.match_type) && !isRandomPartner;
+  // Team Event: a team name with its players (they can be added later).
+  const isTeam = isTeamEvent(selectedCategory);
+  const teamMax = rosterMax(selectedCategory);
+  const rosterBlocker = isTeam ? rosterProblems(rosterRows, teamMax).find((p) => /twice|at most/.test(p)) : '';
   const ratingValue = rating.trim() === '' ? null : Number(rating);
   const ratingOk = ratingValue == null || (Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10);
-  const canSave = player1.trim() && (!isDoubles || player2.trim()) && categoryId && ratingOk;
+  const canSave = player1.trim() && (!isDoubles || player2.trim()) && categoryId && ratingOk && !rosterBlocker;
 
   const handleAdd = async () => {
     if (!canSave || saving) return;
@@ -37,12 +44,14 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
         player2_name: isDoubles ? player2.trim() : null,
         club_name: clubName.trim() || null,
         ...(isRandomPartner && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
+        ...(isTeam ? { roster: normalizeRoster(rosterRows) } : {}),
       });
       setAddedCount((c) => c + 1);
       setPlayer1('');
       setPlayer2('');
       setClubName('');
       setRating('');
+      setRosterRows(starterRoster());
       nameRef.current?.focus();
     } catch {
       // The parent already surfaced why (toast or upgrade prompt); leaving
@@ -61,7 +70,7 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
   };
 
   return (
-    <Modal open onClose={onClose} title="Add player" icon={UserPlus} maxWidth="max-w-md">
+    <Modal open onClose={onClose} title={isTeam ? 'Add team' : 'Add player'} icon={UserPlus} maxWidth={isTeam ? 'max-w-lg' : 'max-w-md'}>
       <div className="flex flex-col gap-4">
         <FormField label="Category" hint={isRandomPartner ? 'Random partner: the category is the player’s level. Add one player at a time.' : undefined}>
           <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
@@ -73,9 +82,16 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
           </Select>
         </FormField>
 
-        <FormField label={isDoubles ? 'Player 1 name' : 'Player name'}>
-          <input ref={nameRef} value={player1} onChange={(e) => setPlayer1(e.target.value)} onKeyDown={onEnter} className={inputClass} autoFocus />
+        <FormField label={isTeam ? 'Team name' : isDoubles ? 'Player 1 name' : 'Player name'}>
+          <input ref={nameRef} value={player1} onChange={(e) => setPlayer1(e.target.value)} onKeyDown={isTeam ? undefined : onEnter} className={inputClass} autoFocus />
         </FormField>
+
+        {isTeam && (
+          <div className="flex flex-col gap-1.5">
+            <TeamRosterEditor value={rosterRows} onChange={setRosterRows} max={teamMax} error={rosterBlocker || undefined} idPrefix="add-roster" />
+            <p className="text-[11px] text-ink-400">You can leave players blank and add them later with Edit.</p>
+          </div>
+        )}
 
         {isDoubles && (
           <FormField label="Player 2 name">
@@ -95,7 +111,7 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
 
         {addedCount > 0 && (
           <p className="text-xs font-semibold text-brand-600">
-            {addedCount} player{addedCount > 1 ? 's' : ''} added — approved automatically.
+            {addedCount} {isTeam ? (addedCount > 1 ? 'teams' : 'team') : addedCount > 1 ? 'players' : 'player'} added — approved automatically.
           </p>
         )}
 
@@ -108,7 +124,7 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
             disabled={!canSave || saving}
             className="rounded-full bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
           >
-            {saving ? 'Adding…' : 'Add player'}
+            {saving ? 'Adding…' : isTeam ? 'Add team' : 'Add player'}
           </button>
         </div>
       </div>

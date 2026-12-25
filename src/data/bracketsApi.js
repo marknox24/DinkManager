@@ -19,6 +19,8 @@ import { getDeviceId } from '../lib/deviceId';
 import { computeReadySingleEliminationMatches } from '../utils/bracketTree';
 import { uniformMatchRows } from '../utils/forfeit';
 import { CLASSIC, SPLIT, elimStyle, expectedMatchCount, isDoubleElimination, planDoubleEliminationRound1, readMeta, resolveBracket, toInsertRows } from '../utils/doubleElimination';
+import { isTeamEvent } from '../utils/teamRoster';
+import { collapseTieMatches, expandTieRows } from '../utils/teamTies';
 
 // ---------------------------------------------------------------------------
 // OFFLINE-SYNC-AWARE MATCH WRITES
@@ -134,7 +136,8 @@ export function computeBracketProgress(category, brackets, teams, matches) {
   const isRoundRobin = /round robin/i.test(category?.format || '');
   const template = getCustomFormat(category?.format);
 
-  const { byBracket } = matchCounts(matches);
+  // Team Event: progress counts meetings (ties), not their three matches.
+  const { byBracket } = matchCounts(collapseTieMatches(matches));
   return brackets.map((b) => {
     const teamCount = teams.filter((t) => t.bracket_id === b.id).length;
     const actual = byBracket.get(b.id);
@@ -182,7 +185,7 @@ export async function getBracketProgressForCategory(categoryId) {
 
   const [{ data: teams, error: teamErr }, { data: matches, error: matchErr }] = await Promise.all([
     supabase.from('teams').select('id, bracket_id, withdrawn_at').in('bracket_id', bracketIds),
-    supabase.from('matches').select('id, bracket_id, team_a_id, team_b_id, status, elim_side, elim_meta').in('bracket_id', bracketIds),
+    supabase.from('matches').select('id, bracket_id, team_a_id, team_b_id, status, elim_side, elim_meta, tie_id, winner_team_id, score_a, score_b, match_code, started_at').in('bracket_id', bracketIds),
   ]);
   if (teamErr) throw teamErr;
   if (matchErr) throw matchErr;
@@ -521,6 +524,41 @@ export async function listMatchesForCategory(categoryId) {
     );
 }
 
+// Team Event: each team's players (registrations.roster), by team id, for
+// picking who plays at Start match. A knockout team (made from a pool team
+// by the playoff stage) uses its pool team's registration.
+export async function listTeamRostersForCategory(categoryId) {
+  const { data: brackets, error: bracketErr } = await supabase.from('brackets').select('id').eq('category_id', categoryId);
+  if (bracketErr) throw bracketErr;
+  if (brackets.length === 0) return new Map();
+  const { data: teams, error: teamErr } = await supabase
+    .from('teams')
+    .select('id, registration_id, source_team_id')
+    .in('bracket_id', brackets.map((b) => b.id));
+  if (teamErr) throw teamErr;
+  const regIds = [...new Set(teams.map((t) => t.registration_id).filter(Boolean))];
+  const { data: regs, error: regErr } = regIds.length
+    ? await supabase.from('registrations').select('id, roster').in('id', regIds)
+    : { data: [], error: null };
+  if (regErr) throw regErr;
+  const rosterByReg = new Map(regs.map((r) => [r.id, Array.isArray(r.roster) ? r.roster : []]));
+  const teamById = new Map(teams.map((t) => [t.id, t]));
+  const out = new Map();
+  for (const t of teams) {
+    let cur = t;
+    for (let hops = 0; cur && !cur.registration_id && cur.source_team_id && hops < 5; hops += 1) cur = teamById.get(cur.source_team_id);
+    out.set(t.id, rosterByReg.get(cur?.registration_id) || []);
+  }
+  return out;
+}
+
+// Team Event: the two players each team sent out for one match.
+export async function setMatchLineup(matchId, lineupA, lineupB) {
+  const clean = (l) => (Array.isArray(l) && l.some(Boolean) ? l.filter(Boolean).slice(0, 2) : null);
+  const { error } = await supabase.from('matches').update({ lineup_a: clean(lineupA), lineup_b: clean(lineupB) }).eq('id', matchId);
+  if (error) throw error;
+}
+
 // Every match in the whole event (any status, any category) with team names
 // and its category/bracket, in one query — the input to the estimated
 // timetable (utils/timetable.js). Works for signed-out visitors on a
@@ -710,9 +748,12 @@ export async function getPreviewLiveSnapshot(eventId, categoryId) {
 // (categories.match_sequences, by team count) — the Generate popup passes
 // what the organizer just picked so the preview shows it before saving.
 export async function planMatchListForCategory(categoryId, { sequences } = {}) {
-  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team, match_sequences, elim_grand_final_reset, elim_style, elim_split_grand_final, playoff_third_place').eq('id', categoryId).single();
+  const { data: category, error: catErr } = await supabase.from('categories').select('format, match_type, games_per_team, match_sequences, elim_grand_final_reset, elim_style, elim_split_grand_final, playoff_third_place').eq('id', categoryId).single();
   if (catErr) throw catErr;
   const format = category.format || '';
+  // Team Event: every pairing is a tie of three matches (Women's, Men's,
+  // Mixed); the planners below still plan one row per pairing.
+  const teamEvent = isTeamEvent(category);
   const isDouble = /double round robin/i.test(format);
 
   // Excludes the knockout bracket (if playoffs have already been generated
@@ -776,6 +817,7 @@ export async function planMatchListForCategory(categoryId, { sequences } = {}) {
     return {
       kind: 'round_robin',
       isDouble,
+      teamEvent,
       brackets,
       teams: allTeams,
       gamesByBracket,
@@ -811,10 +853,31 @@ export async function planMatchListForCategory(categoryId, { sequences } = {}) {
 // and any later "Start over" use the same order.
 export async function generateRoundRobinMatchList(categoryId, { sequences } = {}) {
   if (sequences !== undefined) await saveCategoryMatchSequences(categoryId, sequences);
-  const { rows } = await planMatchListForCategory(categoryId);
+  const { rows, teamEvent } = await planMatchListForCategory(categoryId);
   if (rows.length === 0) throw new Error('Not enough teams to generate matches.');
+  if (teamEvent) return insertTieMatches(rows, { bestOf: 1 });
   const { data, error } = await supabase.from('matches').insert(rows).select();
   if (error) throw error;
+  return data;
+}
+
+// Team Event: saves each planned pairing as a tie and its three matches
+// (see utils/teamTies.js). If the matches can't be saved, the ties just made
+// are removed again so a retry starts clean.
+export async function insertTieMatches(rows, { bestOf = 1 } = {}) {
+  const { ties, matches } = expandTieRows(rows, { bestOf });
+  const { data: saved, error: tieErr } = await supabase
+    .from('ties')
+    .insert(ties.map(({ tie_key: _key, ...t }) => t))
+    .select('id, bracket_id, match_code');
+  if (tieErr) throw tieErr;
+  const idByKey = new Map(saved.map((t) => [`${t.bracket_id}:${t.match_code}`, t.id]));
+  const matchRows = matches.map(({ tie_key: key, ...m }) => ({ ...m, tie_id: idByKey.get(key) }));
+  const { data, error } = await supabase.from('matches').insert(matchRows).select();
+  if (error) {
+    await supabase.from('ties').delete().in('id', saved.map((t) => t.id));
+    throw error;
+  }
   return data;
 }
 
@@ -852,13 +915,16 @@ export async function resetCategoryMatchlist(categoryId) {
 }
 
 export async function regenerateMatchListForCategory(categoryId) {
-  const { data: category, error: catErr } = await supabase.from('categories').select('format, games_per_team').eq('id', categoryId).single();
+  const { data: category, error: catErr } = await supabase.from('categories').select('format, match_type, games_per_team').eq('id', categoryId).single();
   if (catErr) throw catErr;
   const template = getCustomFormat(category.format);
   if (!template && !/round robin/i.test(category.format || '')) {
     throw new Error('Regenerating the matchlist is only supported for Round Robin categories right now.');
   }
   const isDouble = /double round robin/i.test(category.format || '');
+  // Team Event: pairings are counted by tie (three matches each), and new
+  // pairings are saved as ties.
+  const teamEvent = isTeamEvent(category);
 
   const { data: pruned, error: pruneErr } = await supabase.rpc('prune_stale_scheduled_matches', { p_category_id: categoryId });
   if (pruneErr) throw pruneErr;
@@ -873,15 +939,16 @@ export async function regenerateMatchListForCategory(categoryId) {
   if (brackets.length === 0) throw new Error('No brackets to regenerate a match list for.');
   const bracketIds = brackets.map((b) => b.id);
 
-  const [{ data: allTeams, error: teamErr }, { data: existingMatches, error: matchErr }] = await Promise.all([
+  const [{ data: allTeams, error: teamErr }, { data: rawMatches, error: matchErr }] = await Promise.all([
     supabase.from('teams').select('id, bracket_id, withdrawn_at').in('bracket_id', bracketIds).order('created_at').order('id'),
     supabase
       .from('matches')
-      .select('id, bracket_id, team_a_id, team_b_id, round_number, match_code, status, score_a, score_b, court, started_at')
+      .select('id, bracket_id, team_a_id, team_b_id, round_number, match_code, status, score_a, score_b, court, started_at, tie_id, winner_team_id')
       .in('bracket_id', bracketIds),
   ]);
   if (teamErr) throw teamErr;
   if (matchErr) throw matchErr;
+  const existingMatches = teamEvent ? collapseTieMatches(rawMatches) : rawMatches;
 
   // Withdrawn teams stay in teamIds so games-per-team targets and template
   // positions still count them; only a new match against one is dropped.
@@ -914,7 +981,9 @@ export async function regenerateMatchListForCategory(categoryId) {
       continue;
     } else if (games != null) {
       const { add, remove } = planCustomAdjust(teamIds, bracketMatches, games);
-      toRemove.push(...remove);
+      // A tie to remove is its three matches.
+      const tieMatchIds = new Map(bracketMatches.filter((m) => m.tie_matches).map((m) => [m.id, m.tie_matches.map((x) => x.id)]));
+      toRemove.push(...remove.flatMap((id) => tieMatchIds.get(id) || [id]));
       newPairs = add.filter(([a, b]) => playable(a, b));
     } else {
       newPairs = computeMissingPairs(teamIds, bracketMatches, isDouble).filter(([a, b]) => playable(a, b));
@@ -959,6 +1028,10 @@ export async function regenerateMatchListForCategory(categoryId) {
   if (rows.length === 0) {
     if (pruned + trimmed > 0) return { added: 0, removed: pruned + trimmed };
     throw new Error('No changes are needed — every team already has its full schedule.');
+  }
+  if (teamEvent) {
+    const saved = await insertTieMatches(rows, { bestOf: 1 });
+    return { added: saved.length, meetings: rows.length, removed: pruned + trimmed };
   }
   const { data, error } = await supabase.from('matches').insert(rows).select();
   if (error) throw error;

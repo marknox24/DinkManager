@@ -6,6 +6,8 @@ import { inputClass } from '../ui/FormField';
 import { matchLevelLabel } from '../../data/playoffApi';
 import { useMatchSchedule } from '../../hooks/useMatchSchedule';
 import { matchResultLabel, teamLabel } from '../../utils/match';
+import { teamWithLineup } from '../../utils/teamRoster';
+import { slotLabel } from '../../utils/teamTies';
 
 const STATUS_STYLES = {
   live: { label: 'Live', className: 'bg-rose-100 text-rose-700' },
@@ -41,11 +43,12 @@ function levelLabel(row) {
     if (row.stageMatchCount <= 1) return base;
     return base.endsWith('s') ? `${base.slice(0, -1)} ${row.stageIndex}` : `${base} · Match ${row.stageIndex}`;
   }
-  return matchLevelLabel(row);
+  return row.tieSlot ? `${matchLevelLabel(row)} · ${slotLabel(row.tieSlot)}` : matchLevelLabel(row);
 }
 
 function matchupText(row) {
   if (row.projected) return 'Teams to be decided';
+  if (row.tieSlot) return `${teamWithLineup(row.teamA?.player1_name, row.lineupA)} vs ${teamWithLineup(row.teamB?.player1_name, row.lineupB)}`;
   return `${teamLabel(row.teamA)} vs ${teamLabel(row.teamB)}`;
 }
 

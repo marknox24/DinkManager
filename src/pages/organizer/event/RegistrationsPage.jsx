@@ -62,6 +62,7 @@ import TransferPlayerModal from '../../../components/organizer/TransferPlayerMod
 import RefundRegistrationModal from '../../../components/organizer/RefundRegistrationModal';
 import { refundLine } from '../../../utils/refunds';
 import { offeredShirtSizes, shirtSizeLine, tallyShirtSizes } from '../../../utils/shirtSizes';
+import { genderShort, isTeamEvent, normalizeRoster, rosterShortfall } from '../../../utils/teamRoster';
 import ShirtSizeTally from '../../../components/organizer/ShirtSizeTally';
 import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/player/RegistrationStatusBadge';
 import { PLAN_LIMITS } from '../../../data/plans';
@@ -135,6 +136,7 @@ function CategorySection({
   // Random partner categories list players one by one, with their rating and
   // (once drawn) their partner. Sort by rating / show one rating band.
   const randomPartner = Boolean(cat.random_partner);
+  const teamEvent = isTeamEvent(cat);
   const [ratingSort, setRatingSort] = useState(false);
   const [band, setBand] = useState('all');
   // Skill levels (Category editor → Random partner): a coloured tag on each
@@ -391,6 +393,7 @@ function CategorySection({
                               </span>
                             )}
                           </div>
+                          {teamEvent && <RosterLine roster={r.roster} />}
                           {randomPartner && r.partner_registration_id && partnerName.get(r.partner_registration_id) && (
                             <div className="flex items-center gap-1 text-xs font-semibold text-brand-700">
                               <Users size={11} className="shrink-0" /> Partner: {partnerName.get(r.partner_registration_id)}
@@ -1028,5 +1031,25 @@ function LevelChip({ levels, name }) {
       <span className={`h-1.5 w-1.5 rounded-full ${name ? tone.dot : 'bg-amber-500'}`} aria-hidden="true" />
       {name || 'No level'}
     </span>
+  );
+}
+
+// Team Event: the team's players as small chips with M / W, and what's still
+// missing for a playable team (2 men + 2 women).
+function RosterLine({ roster }) {
+  const players = normalizeRoster(roster);
+  const shortfall = rosterShortfall(players);
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      {players.map((p, i) => (
+        <span key={`${p.name}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-ink-50 px-2 py-0.5 text-[11px] font-semibold text-ink-700 ring-1 ring-ink-100">
+          {p.name}
+          <span className={`text-[10px] font-extrabold ${p.gender === 'F' ? 'text-rose-600' : 'text-sky-700'}`}>{genderShort(p.gender)}</span>
+        </span>
+      ))}
+      {shortfall && (
+        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">{shortfall}</span>
+      )}
+    </div>
   );
 }

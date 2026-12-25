@@ -1,5 +1,6 @@
 import { isDoubleForfeit, resolveFixture } from './forfeit.js';
 import { compareMatchCode, teamLabel } from './match.js';
+import { collapseTieMatches } from './teamTies.js';
 import {
   expandFirstStageSlots,
   expandSinglePoolSlots,
@@ -53,8 +54,9 @@ function matchNode({ key, matchCode, m, placeholderA, placeholderB }) {
       matchCode: matchCode ?? m.match_code,
       teamA: sideFromMatch(m, 'a'),
       teamB: sideFromMatch(m, 'b'),
-      scoreA: m.score_a ?? null,
-      scoreB: m.score_b ?? null,
+      // Team Event: a meeting shows matches won ("2–0"), not points.
+      scoreA: (m.tie_matches ? m.wins_a : m.score_a) ?? null,
+      scoreB: (m.tie_matches ? m.wins_b : m.score_b) ?? null,
       winnerSide: m.winner_team_id ? (m.winner_team_id === m.team_a_id ? 'a' : 'b') : null,
       status: m.status,
       resultType: m.result_type ?? 'played',
@@ -695,7 +697,9 @@ export function buildBracketTreesForCategory(category, matches, teams = []) {
   // it, so a missing category_id is treated as "already this category"
   // rather than filtered out.
   const belongsToCategory = (row) => row.category_id == null || row.category_id === category.id;
-  const categoryMatches = matches.filter((m) => belongsToCategory(m) && m.status !== 'canceled');
+  // Team Event: one box per meeting (its "not needed" Mixed is dropped
+  // with the other canceled rows first, so a 2-0 meeting counts as decided).
+  const categoryMatches = collapseTieMatches(matches.filter((m) => belongsToCategory(m) && m.status !== 'canceled'));
   const categoryTeams = teams.filter(belongsToCategory);
 
   // A category switched to Single Elimination after once having pool play +

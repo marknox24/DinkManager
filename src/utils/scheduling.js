@@ -1,3 +1,5 @@
+import { collapseTieMatches } from './teamTies.js';
+
 // Given the teams currently in a bracket and its existing matches (any
 // status — scheduled, in_progress, completed), returns the [teamA, teamB]
 // pairs that still need a match to satisfy a full round-robin schedule (one
@@ -90,7 +92,8 @@ export function matchCounts(matches) {
     else entry.remaining += 1;
     map.set(key, entry);
   };
-  matches.forEach((m) => {
+  // Team Event: a tie's three matches count as one meeting.
+  collapseTieMatches(matches).forEach((m) => {
     if (m.status === 'canceled') return;
     const completed = m.status === 'completed';
     bump(byBracket, m.bracket_id, completed);

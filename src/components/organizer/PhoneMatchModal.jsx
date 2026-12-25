@@ -8,7 +8,7 @@ import { useUmpireDesk } from '../../hooks/useUmpireDesk';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { alertStatusLine } from '../../utils/umpirePhone';
-import { teamLabel } from '../../utils/match';
+import { sideLabel } from '../../utils/match';
 
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const ACK_VIA = { screen: 'match on their screen', button: 'tapped Acknowledge', notification: 'from the notification', opened: 'opened the scorer' };
@@ -120,7 +120,7 @@ export default function PhoneMatchModal({ match, onClose, onChanged }) {
   return (
     <Modal open onClose={busy ? () => {} : onClose} title={`${match.court ? `Court ${match.court}` : 'Match'} · ${match.umpire_name || 'Umpire'}'s phone`} icon={Smartphone}>
       <p className="mb-3 text-sm text-ink-500">
-        {teamLabel(match.team_a)} <span className="text-ink-400">vs</span> {teamLabel(match.team_b)}
+        {sideLabel(match, 'a')} <span className="text-ink-400">vs</span> {sideLabel(match, 'b')}
       </p>
 
       <div className={`rounded-xl px-3 py-2.5 text-sm font-bold ${tones[status.tone]}`} role="status">

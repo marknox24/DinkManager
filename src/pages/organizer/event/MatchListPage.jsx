@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeftRight, ChevronDown, FileText, Flag, LayoutGrid, Lock, ListOrdered, Pencil, Printer, Radio, RefreshCw, Sparkles, Timer, Trash2, Trophy } from 'lucide-react';
 import { getUmpireWorkload, listCategories, listUmpires } from '../../../data/eventsApi';
@@ -9,6 +9,8 @@ import {
   listBracketsForCategory,
   listLiveMatchesForEvent,
   listMatchesForCategory,
+  listTeamRostersForCategory,
+  setMatchLineup,
   regenerateMatchListForCategory,
   resetCategoryMatchlist,
   sendMatchToUmpire,
@@ -79,6 +81,8 @@ import { clearBlockedReason, forfeitResult, hasDependentMatch } from '../../../u
 import { workloadFromMatches } from '../../../utils/umpireRotation';
 import { liveElapsedSeconds, matchResultLabel, resultTag, teamLabel } from '../../../utils/match';
 import { LoadingBlock } from '../../../components/ui/LoadingScreen';
+import { isTeamEvent } from '../../../utils/teamRoster';
+import { slotLabel, tieCodeOf, tieScores } from '../../../utils/teamTies';
 
 // Match-template formats ("RR:Custom Match 1") are generated through the same
 // pool-schedule path as Round Robin, just from a fixed template.
@@ -255,6 +259,22 @@ export default function MatchListPage() {
     reloadCategoryData();
     setRoundOverrides({});
   }, [reloadCategoryData]);
+
+  // Team Event: each team's players, for picking who plays at Start match.
+  const teamEvent = isTeamEvent(activeCategory);
+  // Matches won so far in each tie ("2–1"), from its three matches.
+  const tieScoreMap = useMemo(() => tieScores(matches), [matches]);
+  const [rosters, setRosters] = useState(null);
+  useEffect(() => {
+    if (!teamEvent || !activeCategory) return undefined;
+    let alive = true;
+    listTeamRostersForCategory(activeCategory.id)
+      .then((r) => alive && setRosters(r))
+      .catch(() => alive && setRosters(null));
+    return () => {
+      alive = false;
+    };
+  }, [teamEvent, activeCategory, brackets]);
 
   // Refreshes every loader once a reconnect-triggered drain has actually
   // settled (not on the raw online flip, which could race an in-flight
@@ -450,9 +470,14 @@ export default function MatchListPage() {
     const completed = bracketProgress.reduce((sum, b) => sum + b.completedCount, 0);
     const remaining = totalMatches - completed;
     const perMatchMinutes = activeCategory?.estimated_match_minutes || event?.match_duration_minutes || 18;
-    const estimatedMinutes = Math.ceil(remaining / courtsForCategory) * perMatchMinutes;
+    // Team Event: progress counts meetings, but time goes by the games still
+    // to play in them (three per meeting; a "Not needed" one is skipped).
+    const gamesLeft = teamEvent
+      ? matches.filter((m) => m.tie_id && m.status !== 'completed' && m.status !== 'canceled').length
+      : remaining;
+    const estimatedMinutes = Math.ceil(gamesLeft / courtsForCategory) * perMatchMinutes;
     return { totalMatches, completed, remaining, estimatedMinutes };
-  }, [bracketProgress, activeCategory, event, courtsForCategory]);
+  }, [bracketProgress, activeCategory, event, courtsForCategory, teamEvent, matches]);
 
   // Matches a category transfer added, or that involve a transferred player:
   // the ones without a pre-printed score sheet.
@@ -597,7 +622,11 @@ export default function MatchListPage() {
       const result = await regenerateMatchListForCategory(activeCategory.id);
       pushToast(
         result.added || result.removed
-          ? `Match list updated — ${result.added} ${result.added === 1 ? 'match' : 'matches'} added${result.removed ? `, ${result.removed} outdated removed` : ''}`
+          ? `Match list updated — ${
+              result.meetings
+                ? `${result.meetings} ${result.meetings === 1 ? 'meeting' : 'meetings'} added (${result.added} matches)`
+                : `${result.added} ${result.added === 1 ? 'match' : 'matches'} added`
+            }${result.removed ? `, ${result.removed} outdated removed` : ''}`
           : 'Match list is already up to date',
         'success'
       );
@@ -785,8 +814,20 @@ export default function MatchListPage() {
     }
   };
 
-  const handleConfirmStart = withRejectionNotice(async (match, { court, umpire_name, umpire_id, toPhone }) => {
+  const handleConfirmStart = withRejectionNotice(async (match, { court, umpire_name, umpire_id, toPhone, lineup_a, lineup_b }) => {
     if (blockIfLocked()) return;
+    // Team Event: save who plays before the match goes live, so the scorer
+    // and the umpire's phone show their names.
+    // Offline, the match still starts; only the names wait (the scorer shows
+    // "Player 1 / Player 2").
+    if (match.tie_slot && (lineup_a || lineup_b)) {
+      if (isOnline()) {
+        await setMatchLineup(match.id, lineup_a, lineup_b);
+        match = { ...match, lineup_a, lineup_b };
+      } else {
+        pushToast('Offline: the match starts, but the players’ names aren’t saved.', 'info');
+      }
+    }
     if (toPhone) {
       if (blockIfOffline()) return;
       await sendMatchToUmpire(match.id, { court, umpire_id });
@@ -1111,7 +1152,7 @@ export default function MatchListPage() {
                   <Timer size={14} className="text-ink-400" /> Category progress
                 </div>
                 <div className="text-xs font-semibold text-ink-600">
-                  {categoryProgress.completed}/{categoryProgress.totalMatches} matches played · {categoryProgress.remaining} remaining
+                  {categoryProgress.completed}/{categoryProgress.totalMatches} {teamEvent ? 'meetings' : 'matches'} played · {categoryProgress.remaining} remaining
                   {categoryProgress.remaining > 0 &&
                     ` · ~${formatDuration(categoryProgress.estimatedMinutes)} left across ${courtsForCategory} ${courtsForCategory === 1 ? 'court' : 'courts'}`}
                 </div>
@@ -1309,7 +1350,8 @@ export default function MatchListPage() {
                 </div>
               )}
               {rounds.map(({ key: roundKey, set, round: roundNumber, setLetters, matches: roundMatches }, index) => {
-                const completedCount = roundMatches.filter((m) => m.status === 'completed').length;
+                // A Team Event match marked "Not needed" counts as done.
+                const completedCount = roundMatches.filter((m) => m.status === 'completed' || (m.tie_id && m.status === 'canceled')).length;
                 const allCompleted = completedCount === roundMatches.length;
                 const isOpen = roundOverrides[roundKey] ?? !allCompleted;
                 const levelLabel = matchLevelLabel(roundMatches[0] || { round_number: roundNumber });
@@ -1373,16 +1415,30 @@ export default function MatchListPage() {
                             </tr>
                           </thead>
                           <tbody>
-                            {roundMatches.map((m) => {
+                            {roundMatches.map((m, mi) => {
                               const winnerIsA = m.status === 'completed' && m.winner_team_id === m.team_a_id;
                               const winnerIsB = m.status === 'completed' && m.winner_team_id === m.team_b_id;
+                              // Team Event: a header row opens each tie, then its
+                              // three matches (Women's, Men's, Mixed) follow.
+                              const startsTie = Boolean(m.tie_id) && roundMatches[mi - 1]?.tie_id !== m.tie_id;
+                              const notNeeded = Boolean(m.tie_id) && m.status === 'canceled';
+                              // Knockout meetings are best of 3: Mixed is played
+                              // only when Women's and Men's end 1–1.
+                              const tieNow = m.tie_id ? tieScoreMap.get(m.tie_id) : null;
+                              const waitsForDecider =
+                                m.tie_slot === 'mixed' && Boolean(m.playoff_stage) && m.status === 'scheduled' && !(tieNow?.a === 1 && tieNow?.b === 1);
                               return (
+                                <Fragment key={m.id}>
+                                {startsTie && <TieHeaderRow match={m} score={tieNow} />}
                                 <tr
-                                  key={m.id}
-                                  className={`border-b border-ink-50 ${m.transfer_id ? 'bg-amber-50/50' : nextIds.has(m.id) ? 'bg-brand-50/40' : ''}`}
+                                  className={`border-b border-ink-50 ${m.transfer_id ? 'bg-amber-50/50' : nextIds.has(m.id) ? 'bg-brand-50/40' : ''} ${notNeeded ? 'opacity-55' : ''}`}
                                 >
-                                  <td className="px-4 py-2.5 align-middle font-mono text-xs font-bold text-ink-400">
-                                    {m.match_code}
+                                  <td className={`px-4 py-2.5 align-middle font-mono text-xs font-bold text-ink-400 ${m.tie_id ? 'pl-7' : ''}`}>
+                                    {m.tie_slot ? (
+                                      <span className="font-sans text-[12px] font-bold text-ink-700">{slotLabel(m.tie_slot)}</span>
+                                    ) : (
+                                      m.match_code
+                                    )}
                                     {perBracket && !m.playoff_stage && bracketCourts.get(m.bracket_letter) && (
                                       <span className="mt-1 block w-fit whitespace-nowrap rounded-full bg-emerald-50 px-1.5 py-px font-sans text-[9px] font-bold uppercase tracking-wide text-emerald-700">
                                         Ct {bracketCourts.get(m.bracket_letter)}
@@ -1406,13 +1462,13 @@ export default function MatchListPage() {
                                     <div className="flex flex-col gap-0.5">
                                       <div className={`flex items-center gap-1 text-[13px] ${winnerIsA ? 'font-bold text-brand-700' : 'font-medium text-ink-700'}`}>
                                         {winnerIsA && <Trophy size={11} className="shrink-0 text-brand-500" />}
-                                        <span className="truncate">{teamLabel(m.team_a)}</span>
+                                        <TeamCell match={m} side="a" />
                                         {m.team_a?.transferred_in_at && <TransferBadge className="ml-1" />}
                                       </div>
                                       <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-300">vs</div>
                                       <div className={`flex items-center gap-1 text-[13px] ${winnerIsB ? 'font-bold text-brand-700' : 'font-medium text-ink-700'}`}>
                                         {winnerIsB && <Trophy size={11} className="shrink-0 text-brand-500" />}
-                                        <span className="truncate">{teamLabel(m.team_b)}</span>
+                                        <TeamCell match={m} side="b" />
                                         {m.team_b?.transferred_in_at && <TransferBadge className="ml-1" />}
                                       </div>
                                     </div>
@@ -1437,6 +1493,14 @@ export default function MatchListPage() {
                                       <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-3 py-1 text-[11px] font-bold text-brand-600">
                                         <Radio size={10} className="animate-pulse" /> LIVE
                                       </span>
+                                    ) : notNeeded ? (
+                                      <span className="inline-block rounded-full bg-ink-100 px-3 py-1 text-[11px] font-bold text-ink-500" title="This team already won 2 of 3">
+                                        Not needed
+                                      </span>
+                                    ) : waitsForDecider ? (
+                                      <span className="inline-block whitespace-nowrap rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-700 ring-1 ring-amber-200" title="Played only if Women’s and Men’s end 1–1">
+                                        Only if 1–1
+                                      </span>
                                     ) : (
                                       <span className="inline-block rounded-full bg-ink-100 px-3 py-1 text-[11px] font-bold text-ink-500">
                                         Scheduled
@@ -1444,7 +1508,7 @@ export default function MatchListPage() {
                                     )}
                                   </td>
                                   <td className="px-4 py-2.5 align-middle">
-                                    {m.status === 'scheduled' && (
+                                    {m.status === 'scheduled' && !waitsForDecider && (
                                       <div className="flex items-center justify-end gap-1.5">
                                         <button
                                           onClick={() => setStartingMatch(m)}
@@ -1478,7 +1542,7 @@ export default function MatchListPage() {
                                         {/* Removing a playoff fixture would silently break the next
                                             stage's generation (it only checks readiness, it can't
                                             repair a missing match), so that action isn't offered here. */}
-                                        {!m.playoff_stage && (
+                                        {!m.playoff_stage && !m.tie_id && (
                                           <button
                                             onClick={() => handleRemove(m)}
                                             title="Remove match"
@@ -1491,6 +1555,7 @@ export default function MatchListPage() {
                                     )}
                                   </td>
                                 </tr>
+                                </Fragment>
                               );
                             })}
                           </tbody>
@@ -1545,6 +1610,7 @@ export default function MatchListPage() {
           awayUmpires={umpires.filter((u) => awayById.has(u.id)).map((u) => ({ ...u, away: awayById.get(u.id) }))}
           workload={umpireWorkload}
           phoneUmpireIds={phoneUmpireIds}
+          rosters={teamEvent ? rosters : null}
           onStart={handleConfirmStart}
           onClose={() => setStartingMatch(null)}
         />
@@ -1665,5 +1731,52 @@ export default function MatchListPage() {
         />
       )}
     </EventWorkspaceLayout>
+  );
+}
+
+// Team Event: the row that opens a tie on the Match List, "A1 · Team Rivera
+// vs Team Santos" with the matches won so far, and who won once it's over.
+function TieHeaderRow({ match, score }) {
+  const code = tieCodeOf(match.match_code);
+  const a = score?.a ?? 0;
+  const b = score?.b ?? 0;
+  const subs = score?.matches || [];
+  const open = subs.filter((x) => x.status !== 'completed' && x.status !== 'canceled').length;
+  const done = subs.length > 0 && open === 0 && a !== b;
+  const winner = done ? (a > b ? match.team_a?.player1_name : match.team_b?.player1_name) : null;
+  return (
+    <tr className="border-b border-ink-100 bg-ink-50/70">
+      <td colSpan={4} className="px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-mono text-xs font-bold text-ink-500">{code}</span>
+          <span className="text-[13px] font-bold text-ink-900">
+            {match.team_a?.player1_name} <span className="font-semibold text-ink-400">vs</span> {match.team_b?.player1_name}
+          </span>
+          <span className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ring-1 ${done ? 'bg-brand-50 text-brand-700 ring-brand-200' : 'bg-white text-ink-600 ring-ink-200'}`}>
+            {a}–{b}
+          </span>
+          {match.playoff_stage && <span className="text-[11px] font-semibold text-ink-400">Best of 3</span>}
+          {winner && (
+            <span className="flex items-center gap-1 text-[11px] font-bold text-brand-700">
+              <Trophy size={11} /> {winner} wins
+            </span>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+// A team's name in a Match List row; for a Team Event match, who plays it
+// goes on a smaller line underneath, so long names still fit on a phone.
+function TeamCell({ match, side }) {
+  const team = side === 'b' ? match.team_b : match.team_a;
+  const lineup = (side === 'b' ? match.lineup_b : match.lineup_a) || [];
+  if (!match.tie_slot || lineup.length === 0) return <span className="truncate">{teamLabel(team)}</span>;
+  return (
+    <span className="min-w-0">
+      <span className="block truncate">{teamLabel(team)}</span>
+      <span className="block truncate text-[11px] font-medium text-ink-500">{lineup.join(' / ')}</span>
+    </span>
   );
 }

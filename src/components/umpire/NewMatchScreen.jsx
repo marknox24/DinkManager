@@ -3,6 +3,8 @@ import { CheckCircle2, Hand, Loader2, Play } from 'lucide-react';
 import { umpireAckMatch } from '../../data/umpirePhoneApi';
 import { umpireRulesFor, umpireRulesLabel } from '../../utils/umpirePhone';
 import { matchLevelLabel } from '../../data/playoffApi';
+import { teamWithLineup } from '../../utils/teamRoster';
+import { slotLabel } from '../../utils/teamTies';
 
 const btn = 'transition-transform duration-150 ease-out active:scale-[0.97]';
 const teamName = (t) => (t ? [t.player1_name, t.player2_name].filter(Boolean).join(' / ') : 'TBD');
@@ -84,12 +86,13 @@ export default function NewMatchScreen({ match, session, onOpen }) {
       <p className="mt-3 text-5xl font-black leading-none">{match.court ? `Court ${match.court}` : 'No court yet'}</p>
       <p className="mt-2 text-sm font-bold text-white/85">
         {match.match_code ? `Match #${match.match_code}` : matchLevelLabel(match)}
+        {match.tie_slot ? ` · ${slotLabel(match.tie_slot)} doubles` : ''}
         {match.category_name ? ` · ${match.category_name}` : ''}
       </p>
       <div className="mt-4 rounded-2xl bg-white/[0.06] p-3">
-        <p className="text-[15px] font-extrabold leading-snug">{teamName(match.team_a)}</p>
+        <p className="text-[15px] font-extrabold leading-snug">{match.tie_slot ? teamWithLineup(match.team_a?.player1_name, match.lineup_a) : teamName(match.team_a)}</p>
         <p className="my-1 text-[11px] font-bold uppercase tracking-widest text-white/40">vs</p>
-        <p className="text-[15px] font-extrabold leading-snug">{teamName(match.team_b)}</p>
+        <p className="text-[15px] font-extrabold leading-snug">{match.tie_slot ? teamWithLineup(match.team_b?.player1_name, match.lineup_b) : teamName(match.team_b)}</p>
       </div>
       <p className="mt-3 text-xs text-white/60">
         {matchLevelLabel(match)} · {umpireRulesLabel(rules)}

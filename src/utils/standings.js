@@ -1,3 +1,5 @@
+import { collapseTieMatches } from './teamTies.js';
+
 // Shared pool-play standings ranker (organizer Brackets page, public Preview
 // screen, playoff qualification).
 //
@@ -36,6 +38,9 @@ export const TIE_BREAKERS = {
 };
 
 export const DEFAULT_TIE_BREAKERS = ['losses', 'point_diff', 'points_for'];
+// Team Event: after meetings won, total points across all matches, then
+// point differential.
+export const TEAM_EVENT_TIE_BREAKERS = ['points_for', 'point_diff'];
 // USA Pickleball Tournament Rulebook 15.B.4.b–f.
 export const USA_TIE_BREAKERS = ['head_to_head', 'point_diff', 'h2h_point_diff', 'next_best_point_diff', 'points_for'];
 
@@ -67,7 +72,9 @@ export function presetFor(order) {
 // [{ a, b, sa, sb, winner }]. Matches without both scores still count
 // towards the head-to-head record (forfeits), with no points.
 function results(matches, ids) {
-  return (matches || [])
+  // Team Event: a tie's three matches count as one result (its winner and
+  // total points), so head-to-head is decided by meetings.
+  return collapseTieMatches(matches || [])
     .filter((m) => m.status === 'completed' && ids.has(m.team_a_id) && ids.has(m.team_b_id))
     .map((m) => ({ a: m.team_a_id, b: m.team_b_id, sa: m.score_a ?? 0, sb: m.score_b ?? 0, winner: m.winner_team_id }));
 }

@@ -64,6 +64,7 @@ import { usableCourts } from '../../../utils/courts';
 import { formatDuration } from '../../../utils/format';
 import { FORFEIT_POINTS } from '../../../utils/forfeit';
 import { liveElapsedSeconds, matchResultLabel, teamLabel } from '../../../utils/match';
+import { collapseTieMatches, slotLabel } from '../../../utils/teamTies';
 import { computeMissingPairs, effectiveGames, expectedRoundRobin, matchCounts, missingTemplatePairs, planCustomAdjust, planTemplateRounds, progressLabel } from '../../../utils/scheduling';
 import { getCustomFormat } from '../../../data/customFormats';
 import { applyManualOrder, hasManualOrder, manualOrderStale, rankWithWithdrawn } from '../../../utils/standings';
@@ -72,6 +73,7 @@ import { bracketTreeApplies } from '../../../utils/bracketTree';
 import { isKnockoutFormat } from '../../../utils/formats';
 import BracketView from '../../../components/brackets/BracketView';
 import { LoadingBlock } from '../../../components/ui/LoadingScreen';
+import { isTeamEvent, teamWithLineup } from '../../../utils/teamRoster';
 
 // One collapsible section per drawn pool — standings + its own recent
 // matches. Starting/logging matches lives on Match List; this page draws
@@ -91,7 +93,7 @@ import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 // match the player/pair is in, Completed the completed ones, Remaining the
 // rest. Before a matchlist exists, only the round-robin expectation is
 // known, shown as "expected" with no completed/remaining.
-function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, tieBreakers, onAdjust, teamCounts, isDouble, games, template, knockoutLabel, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
+function BracketSection({ bracket, progress, expanded, onToggle, teams, matches, tieBreakers, teamEvent = false, onAdjust, teamCounts, isDouble, games, template, knockoutLabel, canMove, canWithdraw, onMove, onWithdraw, onReinstate, onTransfer, dragging, onDragTeam, onDropTeam }) {
   // calculated = the tie-breakers alone; rankedTeams also follows the
   // organizer's "Adjust standings" order when one is saved.
   const calculated = useMemo(() => rankWithWithdrawn(teams || [], { matches, order: tieBreakers }), [teams, matches, tieBreakers]);
@@ -167,8 +169,8 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
             </div>
             {progress && (
               <div className="text-xs text-ink-500">
-                {knockoutLabel || (template ? `Template: ${template.label}` : `Target: ${perTeam} games/team`)} · {progress.totalMatches} total{' '}
-                {progress.totalMatches === 1 ? 'match' : 'matches'}
+                {knockoutLabel || (template ? `Template: ${template.label}` : `Target: ${perTeam} ${teamEvent ? 'meetings' : 'games'}/team`)} · {progress.totalMatches} total{' '}
+                {teamEvent ? (progress.totalMatches === 1 ? 'meeting' : 'meetings') : progress.totalMatches === 1 ? 'match' : 'matches'}
                 {hasList ? (
                   <>
                     {' · '}
@@ -232,13 +234,17 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
                       <th className="px-3 py-2.5 text-center">Rank</th>
                       <th className="px-3 py-2.5 text-left">Team</th>
                       <th className="px-3 py-2.5 text-left">Club</th>
-                      <th className="px-3 py-2.5 text-center">W</th>
-                      <th className="px-3 py-2.5 text-center">L</th>
-                      <th className="px-3 py-2.5 text-center">RF</th>
-                      <th className="px-3 py-2.5 text-center">RA</th>
+                      <th className="px-3 py-2.5 text-center" title={teamEvent ? 'Meetings won (each meeting is 3 matches)' : undefined}>
+                        {teamEvent ? 'Won' : 'W'}
+                      </th>
+                      <th className="px-3 py-2.5 text-center" title={teamEvent ? 'Meetings lost' : undefined}>
+                        {teamEvent ? 'Lost' : 'L'}
+                      </th>
+                      <th className="px-3 py-2.5 text-center" title={teamEvent ? 'Points won in all matches' : undefined}>RF</th>
+                      <th className="px-3 py-2.5 text-center" title={teamEvent ? 'Points lost in all matches' : undefined}>RA</th>
                       <th className="px-3 py-2.5 text-center">Diff</th>
-                      <th className="border-l border-ink-100 px-3 py-2.5 text-center" title="Completed / total scheduled matches">
-                        Matches
+                      <th className="border-l border-ink-100 px-3 py-2.5 text-center" title={teamEvent ? 'Completed / total meetings (3 matches each)' : 'Completed / total scheduled matches'}>
+                        {teamEvent ? 'Meetings' : 'Matches'}
                       </th>
                       {(canMove || canWithdraw || onTransfer) && <th className="px-3 py-2.5" />}
                     </tr>
@@ -364,8 +370,9 @@ function BracketSection({ bracket, progress, expanded, onToggle, teams, matches,
                       const teamB = teams.find((t) => t.id === m.team_b_id);
                       return (
                         <div key={m.id} className="rounded-lg bg-white px-3 py-2 text-xs text-ink-600 ring-1 ring-ink-100">
-                          <span className="font-semibold text-ink-800">{teamA ? teamLabel(teamA) : '—'}</span> vs{' '}
-                          <span className="font-semibold text-ink-800">{teamB ? teamLabel(teamB) : '—'}</span> — {matchResultLabel(m)}
+                          {m.tie_slot && <span className="font-bold text-ink-500">{slotLabel(m.tie_slot)}: </span>}
+                          <span className="font-semibold text-ink-800">{teamA ? (m.tie_slot ? teamWithLineup(teamLabel(teamA), m.lineup_a) : teamLabel(teamA)) : '—'}</span> vs{' '}
+                          <span className="font-semibold text-ink-800">{teamB ? (m.tie_slot ? teamWithLineup(teamLabel(teamB), m.lineup_b) : teamLabel(teamB)) : '—'}</span> — {matchResultLabel(m)}
                           {m.court ? ` · Court ${m.court}` : ''}
                           {m.umpire_name ? ` · ${m.umpire_name}` : ''}
                         </div>
@@ -871,7 +878,8 @@ export default function BracketsPage() {
     const allTeamsLoaded = brackets.every((b) => bracketData[b.id]?.teams);
     if (!allTeamsLoaded) return null;
     const poolBracketIds = new Set(brackets.map((b) => b.id));
-    const poolMatches = categoryMatches.filter((m) => poolBracketIds.has(m.bracket_id));
+    // Team Event: compare meetings, not each meeting's three matches.
+    const poolMatches = collapseTieMatches(categoryMatches).filter((m) => poolBracketIds.has(m.bracket_id));
     if (poolMatches.length === 0) return null;
     // Single/Double Elimination build each next match from results — there
     // is no full list to compare against, so nothing is ever "missing".
@@ -964,7 +972,9 @@ export default function BracketsPage() {
     const completed = bracketProgress.reduce((sum, b) => sum + b.completedCount, 0);
     const remaining = totalMatches - completed;
     const perMatchMinutes = activeCategory?.estimated_match_minutes || event?.match_duration_minutes || 18;
-    const estimatedMinutes = Math.ceil(remaining / numCourts) * perMatchMinutes;
+    // Team Event: each meeting left is three matches to play.
+    const gamesLeft = isTeamEvent(activeCategory) ? remaining * 3 : remaining;
+    const estimatedMinutes = Math.ceil(gamesLeft / numCourts) * perMatchMinutes;
     return { totalMatches, completed, remaining, estimatedMinutes };
   }, [bracketProgress, activeCategory, event, numCourts]);
 
@@ -1556,7 +1566,7 @@ export default function BracketsPage() {
                       <p className="mt-0.5 text-xs text-ink-500">
                         {activeCategory?.name}
                         {balance ? ` · ${balance.total} ${balance.total === 1 ? 'team' : 'teams'}` : ''} · {categoryProgress.totalMatches} total{' '}
-                        {categoryProgress.totalMatches === 1 ? 'match' : 'matches'}
+                        {isTeamEvent(activeCategory) ? (categoryProgress.totalMatches === 1 ? 'meeting' : 'meetings') : categoryProgress.totalMatches === 1 ? 'match' : 'matches'}
                         {bracketProgress.some((b) => b.expected) && ' (expected)'}
                       </p>
                     </div>
@@ -1589,7 +1599,7 @@ export default function BracketsPage() {
                     />
                   </div>
                   <p className="mt-1.5 text-xs text-ink-500">
-                    {categoryProgress.completed}/{categoryProgress.totalMatches} matches completed
+                    {categoryProgress.completed}/{categoryProgress.totalMatches} {isTeamEvent(activeCategory) ? 'meetings' : 'matches'} completed
                     {categoryProgress.remaining > 0 &&
                       ` · ~${formatDuration(categoryProgress.estimatedMinutes)} left across ${numCourts} ${numCourts === 1 ? 'court' : 'courts'}`}
                   </p>
@@ -1619,6 +1629,7 @@ export default function BracketsPage() {
                     teams={bracketData[b.id]?.teams}
                     matches={bracketData[b.id]?.matches || []}
                     tieBreakers={activeCategory?.tie_breakers}
+                    teamEvent={isTeamEvent(activeCategory)}
                     onAdjust={canMove && /round robin/i.test(activeCategory?.format || '') && bracketData[b.id]?.teams ? (bracket, calculated) => setAdjusting({ bracket, calculated }) : null}
                     teamCounts={teamCounts}
                     isDouble={isDoubleRR}

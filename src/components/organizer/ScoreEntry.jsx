@@ -1,6 +1,7 @@
 import { Trophy } from 'lucide-react';
 import { teamLabel } from '../../utils/match';
 import { checkScores, cleanScore } from '../../utils/scoreEntry';
+import { teamWithLineup } from '../../utils/teamRoster';
 
 // One team's row: who they are, in large high-contrast type, with their own
 // big score box right beside the name — so a score can't be typed against
@@ -48,8 +49,9 @@ function TeamRow({ side, name, value, onChange, leading, autoFocus }) {
 // summary of what will be saved ("Winner: Ana & Ben, 11–7"), so a reversed
 // score is caught before it's recorded.
 export default function ScoreEntry({ match, scoreA, scoreB, onChangeA, onChangeB, autoFocus = true }) {
-  const nameA = teamLabel(match.team_a);
-  const nameB = teamLabel(match.team_b);
+  // Team Event: the team plus who played ("Team Santos (Gio / Mo)").
+  const nameA = match.tie_slot ? teamWithLineup(match.team_a?.player1_name, match.lineup_a) : teamLabel(match.team_a);
+  const nameB = match.tie_slot ? teamWithLineup(match.team_b?.player1_name, match.lineup_b) : teamLabel(match.team_b);
   const { sA, sB, error } = checkScores(scoreA, scoreB);
   const bothIn = scoreA !== '' && scoreB !== '';
   const aLeads = !error && sA > sB;
