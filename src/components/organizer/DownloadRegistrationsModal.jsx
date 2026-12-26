@@ -13,6 +13,12 @@ function teamName(r) {
   return r.player2_name ? `${r.player_name} & ${r.player2_name}` : r.player_name;
 }
 
+// One box per player, ticked once they've checked in (a pair shows two, in
+// name order), so a printed list can also be ticked by hand.
+function checkinMarks(r) {
+  return [r.player1_checked_in_at, ...(r.player2_name ? [r.player2_checked_in_at] : [])].map((at) => (at ? '☑' : '☐')).join(' ');
+}
+
 // A Team Event entry lists its players under the team name.
 function TeamCell({ r }) {
   const players = rosterText(r.roster);
@@ -24,7 +30,11 @@ function TeamCell({ r }) {
   );
 }
 
-export default function DownloadRegistrationsModal({ event, categories, registrations, onClose }) {
+// playerList: the Check-in page's version, a list to use at the door. It shows
+// who has checked in instead of contact details and registration status (pass
+// it approved entries only).
+export default function DownloadRegistrationsModal({ event, categories, registrations, playerList = false, onClose }) {
+  const noun = playerList ? ['entry', 'entries'] : ['registration', 'registrations'];
   // A T-shirt column when the event asks for sizes (or someone gave one).
   const showShirts = Boolean(event?.ask_shirt_size) || registrations.some((r) => shirtSizeLine(r));
   const { pushToast } = useToast();
@@ -50,7 +60,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
 
   const filename = (ext) => {
     const safeName = (event?.name || 'Event').replace(/[^a-z0-9]+/gi, '_').slice(0, 40);
-    return `${safeName}_Registrations.${ext}`;
+    return `${safeName}_${playerList ? 'Player_list' : 'Registrations'}.${ext}`;
   };
 
   const downloadPng = async () => {
@@ -82,7 +92,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
   };
 
   return (
-    <Modal open onClose={onClose} title="Download registrations" icon={Download} maxWidth="max-w-3xl">
+    <Modal open onClose={onClose} title={playerList ? 'Download player list' : 'Download registrations'} icon={Download} maxWidth="max-w-3xl">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -134,7 +144,7 @@ export default function DownloadRegistrationsModal({ event, categories, registra
               <div className="font-display text-base font-extrabold">DinkManager</div>
             </div>
             <div className="text-right">
-              <div className="text-xs font-bold uppercase tracking-widest text-ink-400">Registrations</div>
+              <div className="text-xs font-bold uppercase tracking-widest text-ink-400">{playerList ? 'Player list' : 'Registrations'}</div>
               <div className="text-xs text-ink-400">Generated {generatedAt}</div>
             </div>
           </div>
@@ -151,11 +161,11 @@ export default function DownloadRegistrationsModal({ event, categories, registra
                   <div data-pdf-keep className="mb-2 flex items-center justify-between border-b border-ink-200 pb-1.5">
                     <div className="text-sm font-extrabold text-ink-900">{cat.name}</div>
                     <div className="text-xs text-ink-400">
-                      {catRegs.length} {catRegs.length === 1 ? 'registration' : 'registrations'}
+                      {catRegs.length} {noun[catRegs.length === 1 ? 0 : 1]}
                     </div>
                   </div>
                   {catRegs.length === 0 ? (
-                    <p className="py-2 text-xs text-ink-400">No registrations in this category.</p>
+                    <p className="py-2 text-xs text-ink-400">No {noun[1]} in this category.</p>
                   ) : (
                     <table className="w-full text-xs">
                       <thead>
@@ -163,8 +173,14 @@ export default function DownloadRegistrationsModal({ event, categories, registra
                           <th className="py-1.5 pr-2">Player</th>
                           <th className="py-1.5 pr-2">Club</th>
                           {showShirts && <th className="py-1.5 pr-2">T-shirt</th>}
-                          <th className="py-1.5 pr-2">Contact</th>
-                          <th className="py-1.5">Status</th>
+                          {playerList ? (
+                            <th className="py-1.5">Checked in</th>
+                          ) : (
+                            <>
+                              <th className="py-1.5 pr-2">Contact</th>
+                              <th className="py-1.5">Status</th>
+                            </>
+                          )}
                         </tr>
                       </thead>
                       <tbody>
@@ -175,10 +191,16 @@ export default function DownloadRegistrationsModal({ event, categories, registra
                             </td>
                             <td className="py-1.5 pr-2 text-ink-600">{r.club_name || '—'}</td>
                             {showShirts && <td className="py-1.5 pr-2 text-ink-600">{shirtSizeLine(r) || '—'}</td>}
-                            <td className="py-1.5 pr-2 text-ink-500">{[r.player_email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
-                            <td className="py-1.5">
-                              <RegistrationStatusBadge status={r.status} />
-                            </td>
+                            {playerList ? (
+                              <td className="py-1.5 text-sm text-ink-700">{checkinMarks(r)}</td>
+                            ) : (
+                              <>
+                                <td className="py-1.5 pr-2 text-ink-500">{[r.player_email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
+                                <td className="py-1.5">
+                                  <RegistrationStatusBadge status={r.status} />
+                                </td>
+                              </>
+                            )}
                           </tr>
                         ))}
                       </tbody>

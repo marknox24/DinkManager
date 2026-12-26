@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Circle, RefreshCw, Search, Shirt, UserCheck, Users, X } from 'lucide-react';
+import { CheckCircle2, Circle, Download, RefreshCw, Search, Shirt, UserCheck, Users, X } from 'lucide-react';
 import { checkInPlayer, expireCheckin, listCategories, listRegistrations, setShirtClaimed } from '../../../data/eventsApi';
 import { isTeamEvent, normalizeRoster } from '../../../utils/teamRoster';
 import { shirtItems } from '../../../utils/shirtSizes';
@@ -16,6 +16,9 @@ import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLa
 import ConnectionStatusPill from '../../../components/organizer/ConnectionStatusPill';
 import EventCheckinQr from '../../../components/organizer/EventCheckinQr';
 import { LoadingBlock } from '../../../components/ui/LoadingScreen';
+
+// The PDF/image export is heavy, so it loads only when someone asks for it.
+const DownloadRegistrationsModal = lazy(() => import('../../../components/organizer/DownloadRegistrationsModal'));
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -106,6 +109,7 @@ export default function CheckInManagePage() {
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
+  const [listOpen, setListOpen] = useState(false);
 
   const reload = useCallback(async () => {
     const [{ data: cats, source, error }, { data: regs }] = await Promise.all([
@@ -274,8 +278,30 @@ export default function CheckInManagePage() {
           </div>
           <p className="text-sm text-ink-500">Who's arrived — search a name or scan the QR at the door.</p>
         </div>
-        {event?.slug && <EventCheckinQr eventName={event.name} checkinUrl={`${window.location.origin}/e/${event.slug}/checkin`} />}
+        <div className="flex flex-wrap items-stretch gap-2">
+          {event?.slug && <EventCheckinQr eventName={event.name} checkinUrl={`${window.location.origin}/e/${event.slug}/checkin`} />}
+          <button
+            onClick={() => setListOpen(true)}
+            disabled={!loaded || totals.total === 0}
+            title={loaded && totals.total === 0 ? 'No approved players yet' : 'Download the player list'}
+            className="press-scale flex min-h-[62px] items-center gap-2 rounded-2xl border border-ink-200 bg-white px-4 text-sm font-bold text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download size={16} className="text-brand-600" /> Player list
+          </button>
+        </div>
       </div>
+
+      {listOpen && (
+        <Suspense fallback={null}>
+          <DownloadRegistrationsModal
+            playerList
+            event={event}
+            categories={categories}
+            registrations={registrations.filter((r) => r.status === 'approved')}
+            onClose={() => setListOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {!loaded ? (
         <LoadingBlock />

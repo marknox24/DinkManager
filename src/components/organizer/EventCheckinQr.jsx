@@ -8,15 +8,16 @@ import Logo from '../ui/Logo';
 // never leaves the browser just to render a code for it.
 async function generateQr(url) {
   return QRCode.toDataURL(url, {
-    width: 480,
+    width: 1200, // stays sharp at poster size
     margin: 1,
     color: { dark: '#211c4d', light: '#ffffff' }, // brand-950 on white — on-brand, dark enough to still scan reliably
   });
 }
 
-// Small always-visible chip on the Preview Screen header; clicking it opens
-// the browser print dialog on a clean full-page poster (see the print-only
-// block below) so the organizer can print and post it at the venue.
+// Small always-visible chip on the Check-in page; clicking it opens the
+// browser print dialog on a clean one-page poster (see the print-only block
+// below) so the organizer can print and post it at the venue. Only the poster
+// prints: index.css hides everything else while a [data-print-only] exists.
 export default function EventCheckinQr({ eventName, categoryName, checkinUrl }) {
   const [qrDataUrl, setQrDataUrl] = useState(null);
 
@@ -48,18 +49,20 @@ export default function EventCheckinQr({ eventName, categoryName, checkinUrl }) 
         </span>
       </button>
 
-      {/* Portal straight to <body>: the on-screen page carries print:hidden
-          on its root, and a display:none ancestor hides its descendants no
-          matter what print classes they carry — so this has to live outside
-          that subtree entirely, not just be conditionally visible within it. */}
+      {/* Portal straight to <body>, beside the app, so the app can be hidden
+          for printing without hiding the poster with it. */}
       {createPortal(
-        <div className="hidden print:flex print:min-h-screen print:w-full print:flex-col print:items-center print:justify-center print:gap-6 print:p-16">
-          <Logo size={56} />
-          <h1 className="font-display text-3xl font-bold text-ink-900">{eventName}</h1>
+        <div data-print-only className="hidden print:flex print:min-h-screen print:w-full print:flex-col print:items-center print:justify-center print:gap-4 print:text-center">
+          <Logo size={48} />
+          <h1 className="line-clamp-2 font-display text-4xl font-bold text-ink-900">{eventName}</h1>
           {categoryName && <p className="text-lg text-ink-500">{categoryName}</p>}
-          <img src={qrDataUrl} alt="Check-in QR code" className="h-80 w-80" />
-          <p className="font-display text-2xl font-bold text-brand-700">Scan to check in</p>
-          <p className="text-sm text-ink-400">{checkinUrl}</p>
+          <p className="font-display text-5xl font-extrabold text-brand-700">Scan to check in</p>
+          {/* As wide as the paper comfortably allows (about 6 in / 15 cm on
+              short, A4 or long bond), and never so tall it spills onto a
+              second page, e.g. when printed sideways. */}
+          <img src={qrDataUrl} alt="Check-in QR code" className="aspect-square w-[min(6.25in,100%,62vh)]" />
+          <p className="text-xl font-semibold text-ink-900">Open your phone camera and point it at the code.</p>
+          <p className="max-w-full break-all text-sm text-ink-600">{checkinUrl}</p>
         </div>,
         document.body
       )}

@@ -414,3 +414,15 @@ body {
     animation: dm-loader-breathe 1.6s ease-in-out infinite;
   }
 }
+
+/* A page with a printable poster (the check-in QR) prints only the poster. */
+@media print {
+  /* Plain white paper, no page tint. */
+  html:has([data-print-only]),
+  body:has(> [data-print-only]) {
+    background: #fff !important;
+  }
+  body:has(> [data-print-only]) > :not([data-print-only]) {
+    display: none !important;
+  }
+}
