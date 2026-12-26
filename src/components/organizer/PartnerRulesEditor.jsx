@@ -40,9 +40,9 @@ function Cell({ a, b, blocked, onToggle, disabled }) {
 function LevelName({ levels, name, short = false }) {
   const tone = toneFor(levels, name);
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-ink-700">
+    <span className={`inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-ink-700 ${short ? 'max-w-28 leading-tight' : ''}`}>
       <span className={`h-2 w-2 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
-      <span className={short ? 'truncate' : ''}>{name}</span>
+      <span className={short ? 'text-left' : ''}>{name}</span>
     </span>
   );
 }
@@ -55,7 +55,7 @@ function Grid({ levels, blocked, onToggle, disabled }) {
           <tr>
             <th className="sr-only">Level</th>
             {levels.map((l) => (
-              <th key={l.name} scope="col" className="max-w-24 px-1 pb-0.5 text-center align-bottom">
+              <th key={l.name} scope="col" className="px-1 pb-0.5 text-center align-bottom">
                 <LevelName levels={levels} name={l.name} short />
               </th>
             ))}
@@ -64,7 +64,7 @@ function Grid({ levels, blocked, onToggle, disabled }) {
         <tbody>
           {levels.map((row, i) => (
             <tr key={row.name}>
-              <th scope="row" className="max-w-28 pr-1 text-left">
+              <th scope="row" className="pr-1 text-left">
                 <LevelName levels={levels} name={row.name} short />
               </th>
               {levels.map((col, j) => (
@@ -115,7 +115,7 @@ function Chips({ levels, blocked, onToggle, disabled }) {
   );
 }
 
-export default function PartnerRulesEditor({ levels, blocked, onChange, disabled = false }) {
+export default function PartnerRulesEditor({ levels, blocked, onChange, disabled = false, pairs = false }) {
   const preset = matchingPreset(blocked, levels);
   const toggle = (a, b) => onChange(toggleCombo(blocked, a, b));
   return (
@@ -150,7 +150,7 @@ export default function PartnerRulesEditor({ levels, blocked, onChange, disabled
         </span>
         <span>Tap a box to change it.</span>
       </div>
-      <p className="rounded-xl bg-white px-3 py-2 text-sm font-semibold text-ink-800 ring-1 ring-ink-100">{rulesSummary(blocked, levels)}</p>
+      <p className="rounded-xl bg-white px-3 py-2 text-sm font-semibold text-ink-800 ring-1 ring-ink-100">{rulesSummary(blocked, levels, pairs)}</p>
     </div>
   );
 }

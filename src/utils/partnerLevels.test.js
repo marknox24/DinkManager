@@ -4,9 +4,12 @@ import { bestFixSwap, drawPartners, levelCheck } from './partnerDraw.js';
 import {
   allCombos,
   blockedOf,
+  blockedPairMessage,
+  entryLevels,
   groupByLevel,
   isBlockedCombo,
   levelsOf,
+  levelsOfEntry,
   matchingPreset,
   pairBreaks,
   presetBlocked,
@@ -173,4 +176,30 @@ test('no levels or no rules: the draw behaves as before', () => {
 test('groupByLevel keeps level order and adds No level', () => {
   const groups = groupByLevel([p('Novice'), p(null), p('Beginner'), p('Gone')], levels2);
   assert.deepEqual(groups.map((g) => [g.name, g.players.length]), [['Beginner', 1], ['Novice', 1], ['No level', 2]]);
+});
+
+test('entryLevels: random partner always, pairs with two or more, nothing else', () => {
+  const two = [{ name: 'Novice' }, { name: 'Intermediate' }];
+  const names = (c) => entryLevels(c).map((l) => l.name);
+  assert.deepEqual(names({ match_type: 'Doubles', partner_levels: two }), ['Novice', 'Intermediate']);
+  assert.deepEqual(names({ match_type: 'Doubles', partner_levels: [{ name: 'Beginner' }] }), []);
+  assert.deepEqual(names({ match_type: 'Doubles', random_partner: true, partner_levels: [{ name: 'Beginner' }] }), ['Beginner']);
+  assert.deepEqual(names({ match_type: 'Singles', partner_levels: two }), []);
+  assert.deepEqual(names({ match_type: 'Team Event', partner_levels: two }), []);
+  assert.deepEqual(names(undefined), []);
+});
+
+test('levelsOfEntry gives one level per player, blank when unset', () => {
+  const levels = levelsOf({ partner_levels: ['Novice', 'Intermediate'] });
+  assert.deepEqual(levelsOfEntry({ player_name: 'A', player2_name: 'B', player_level: 'novice', player2_level: 'Intermediate' }, levels), ['Novice', 'Intermediate']);
+  assert.deepEqual(levelsOfEntry({ player_name: 'A', player2_name: 'B', player_level: 'Gone' }, levels), ['', '']);
+  assert.deepEqual(levelsOfEntry({ player_name: 'A', player_level: 'Novice' }, levels), ['Novice']);
+});
+
+test('blockedPairMessage names the levels, only when the pair is blocked', () => {
+  const blocked = [['Intermediate', 'Intermediate'], ['Beginner', 'Intermediate']];
+  assert.match(blockedPairMessage(blocked, 'Intermediate', 'Intermediate'), /^Two Intermediate players/);
+  assert.match(blockedPairMessage(blocked, 'Intermediate', 'Beginner'), /^Intermediate and Beginner players/);
+  assert.equal(blockedPairMessage(blocked, 'Novice', 'Intermediate'), '');
+  assert.equal(blockedPairMessage(blocked, 'Intermediate', ''), '');
 });

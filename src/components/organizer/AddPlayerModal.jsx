@@ -5,6 +5,8 @@ import FormField, { inputClass } from '../ui/FormField';
 import Select from '../ui/Select';
 import ShirtSizeField from '../public/ShirtSizeField';
 import TeamRosterEditor from '../teams/TeamRosterEditor';
+import LevelButtons from './LevelButtons';
+import { blockedOf, blockedPairMessage, entryLevels } from '../../utils/partnerLevels';
 import { isTeamEvent, normalizeRoster, rosterMax, rosterProblems, starterRoster } from '../../utils/teamRoster';
 
 function isDoublesFormat(matchType) {
@@ -24,15 +26,23 @@ export default function AddPlayerModal({ categories, defaultCategoryId, shirtSiz
   const [rating, setRating] = useState('');
   const [shirt1, setShirt1] = useState('');
   const [shirt2, setShirt2] = useState('');
+  const [level1, setLevel1] = useState('');
+  const [level2, setLevel2] = useState('');
   const [rosterRows, setRosterRows] = useState(starterRoster);
   const [saving, setSaving] = useState(false);
   const [addedCount, setAddedCount] = useState(0);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
   // Random partner categories take one player per entry; partners are drawn
-  // on the Brackets page. The category is the player's level (3.0, 3.5...).
+  // on the Brackets page.
   const isRandomPartner = Boolean(selectedCategory?.random_partner);
   const isDoubles = isDoublesFormat(selectedCategory?.match_type) && !isRandomPartner;
+  // Skill levels, when the category has them: one per player. Optional here,
+  // since the organizer may not know them yet.
+  const levels = entryLevels(selectedCategory);
+  const chosen1 = levels.find((l) => l.name === level1)?.name || '';
+  const chosen2 = isDoubles ? levels.find((l) => l.name === level2)?.name || '' : '';
+  const pairBlocked = blockedPairMessage(isDoubles ? blockedOf(selectedCategory, levels) : [], chosen1, chosen2);
   // Team Event: a team name with its players (they can be added later).
   const isTeam = isTeamEvent(selectedCategory);
   const teamMax = rosterMax(selectedCategory);
@@ -52,6 +62,8 @@ export default function AddPlayerModal({ categories, defaultCategoryId, shirtSiz
         club_name: clubName.trim() || null,
         ...(isRandomPartner && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
         ...(shirtSizes && !isTeam ? { player1_shirt_size: shirt1 || null, player2_shirt_size: isDoubles ? shirt2 || null : null } : {}),
+        ...(chosen1 ? { player_level: chosen1 } : {}),
+        ...(chosen2 ? { player2_level: chosen2 } : {}),
         ...(isTeam ? { roster: normalizeRoster(rosterRows) } : {}),
       });
       setAddedCount((c) => c + 1);
@@ -61,6 +73,8 @@ export default function AddPlayerModal({ categories, defaultCategoryId, shirtSiz
       setRating('');
       setShirt1('');
       setShirt2('');
+      setLevel1('');
+      setLevel2('');
       setRosterRows(starterRoster());
       nameRef.current?.focus();
     } catch {
@@ -72,20 +86,21 @@ export default function AddPlayerModal({ categories, defaultCategoryId, shirtSiz
   };
 
   // Enter adds the player and goes back to the name field, for quick entry.
-  // Not while a T-shirt size is still unpicked, so it isn't skipped by
-  // accident; the Add button still works without one.
+  // Not while a T-shirt size or level is still unpicked, so it isn't skipped
+  // by accident; the Add button still works without one.
   const shirtUnpicked = shirtSizes && !isTeam && (!shirt1 || (isDoubles && !shirt2));
+  const levelUnpicked = levels.length > 0 && (!chosen1 || (isDoubles && !chosen2));
   const onEnter = (e) => {
     if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (!shirtUnpicked) handleAdd();
+      if (!shirtUnpicked && !levelUnpicked) handleAdd();
     }
   };
 
   return (
     <Modal open onClose={onClose} title={isTeam ? 'Add team' : 'Add player'} icon={UserPlus} maxWidth={isTeam ? 'max-w-lg' : 'max-w-md'}>
       <div className="flex flex-col gap-4">
-        <FormField label="Category" hint={isRandomPartner ? 'Random partner: the category is the player’s level. Add one player at a time.' : undefined}>
+        <FormField label="Category" hint={isRandomPartner ? 'Random partner: add one player at a time.' : undefined}>
           <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -106,9 +121,22 @@ export default function AddPlayerModal({ categories, defaultCategoryId, shirtSiz
           </div>
         )}
 
+        {levels.length > 0 && (
+          <FormField label={isDoubles ? 'Player 1 level' : 'Skill level'} hint="Optional">
+            <LevelButtons levels={levels} value={chosen1} onChange={setLevel1} label={isDoubles ? 'Player 1 level' : 'Skill level'} />
+          </FormField>
+        )}
+
         {isDoubles && (
           <FormField label="Player 2 name">
             <input value={player2} onChange={(e) => setPlayer2(e.target.value)} className={inputClass} />
+          </FormField>
+        )}
+
+        {levels.length > 0 && isDoubles && (
+          <FormField label="Player 2 level" hint="Optional">
+            <LevelButtons levels={levels} value={chosen2} onChange={setLevel2} label="Player 2 level" />
+            {pairBlocked && <p className="mt-1 text-[11px] font-semibold text-amber-700">{pairBlocked} You can still add them.</p>}
           </FormField>
         )}
 

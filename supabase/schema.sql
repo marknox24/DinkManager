@@ -7639,6 +7639,12 @@ alter table registrations add column if not exists player_level text;
 alter table registrations drop constraint if exists registrations_player_level_length;
 alter table registrations add constraint registrations_player_level_length
   check (player_level is null or char_length(player_level) <= 60);
+-- Doubles where players bring their own partner: player 2's level
+-- (player_level is player 1's). See add_pair_levels.sql.
+alter table registrations add column if not exists player2_level text;
+alter table registrations drop constraint if exists registrations_player2_level_length;
+alter table registrations add constraint registrations_player2_level_length
+  check (player2_level is null or char_length(player2_level) <= 60);
 
 -- The revealed pairs, for the public event page and the TV screen. Only
 -- once the organizer has revealed the draw; names, club, rating and level only.

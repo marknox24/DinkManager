@@ -68,7 +68,7 @@ export default function RegistrationStatusPage() {
               {reg.category_name && (
                 <p className="mt-0.5 text-sm text-ink-600">
                   {reg.category_name}
-                  {reg.player_level ? ` · Level: ${reg.player_level}` : ''}
+                  {reg.player_level && !reg.player2_name ? ` · Level: ${reg.player_level}` : ''}
                 </p>
               )}
               {reg.partner_name && (

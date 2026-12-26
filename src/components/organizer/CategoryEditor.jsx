@@ -18,7 +18,7 @@ import TieBreakerFields from './TieBreakerFields';
 import UmpireRulesFields from './UmpireRulesFields';
 import PartnerLevelsCard from './PartnerLevelsCard';
 import BracketStyleCard from './BracketStyleCard';
-import { levelsOf } from '../../utils/partnerLevels';
+import { entryLevels } from '../../utils/partnerLevels';
 import { isTeamEvent, rosterMax, TEAM_EVENT_FORMATS, TEAM_MAX, TEAM_MIN } from '../../utils/teamRoster';
 import { TEAM_EVENT_TIE_BREAKERS } from '../../utils/standings';
 
@@ -150,7 +150,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
   const isRR = /round robin/i.test(local.format || '');
   const summary = [
     local.random_partner ? `${local.match_type} (random partner)` : local.match_type,
-    local.random_partner && levelsOf(local).length ? levelsOf(local).map((l) => l.name).join(' / ') : null,
+    entryLevels(local).map((l) => l.name).join(' / ') || null,
     isTeamEvent(local) ? `${TEAM_MIN}–${rosterMax(local)} players per team` : null,
     isDoubleElimination(local.format) && local.elim_style === 'split' ? `${local.format} (split after Round 1)` : local.format,
     local.fee_amount > 0 ? `${local.fee_amount} ${local.fee_currency}` : 'Free',
@@ -336,6 +336,7 @@ export default function CategoryEditor({ eventId, category, onSave, onDelete, de
                         <PartnerLevelsCard category={local} commit={commit} />
                       </div>
                     )}
+                    {!local.random_partner && <PartnerLevelsCard category={local} commit={commit} />}
                   </div>
                 )}
                 {isTeamEvent(local) && <TeamEventCard local={local} commit={commit} />}

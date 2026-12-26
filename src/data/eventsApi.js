@@ -492,26 +492,36 @@ export async function updateTeamRoster(registrationId, roster) {
   return Array.isArray(data) ? data : [];
 }
 
-// Skill levels in a random partner category: how many players are on a level
+// Player 1's (or a random partner player's) level, and player 2's in a pair.
+const LEVEL_COLUMNS = ['player_level', 'player2_level'];
+
+// Skill levels in a doubles category: how many players are on a level
 // (any status), and moving all of them to another level (a rename, or a
 // removed level). Names compare case-insensitively, like partnerLevels.js.
 export async function countPlayersAtLevel(categoryId, level) {
-  const { count, error } = await supabase
-    .from('registrations')
-    .select('id', { count: 'exact', head: true })
-    .eq('category_id', categoryId)
-    .ilike('player_level', level.replace(/[\\%_]/g, (c) => `\\${c}`));
-  if (error) throw error;
-  return count || 0;
+  const counts = await Promise.all(
+    LEVEL_COLUMNS.map(async (column) => {
+      const { count, error } = await supabase
+        .from('registrations')
+        .select('id', { count: 'exact', head: true })
+        .eq('category_id', categoryId)
+        .ilike(column, level.replace(/[\\%_]/g, (c) => `\\${c}`));
+      if (error) throw error;
+      return count || 0;
+    })
+  );
+  return counts.reduce((sum, n) => sum + n, 0);
 }
 
 export async function movePlayersToLevel(categoryId, fromLevel, toLevel) {
-  const { error } = await supabase
-    .from('registrations')
-    .update({ player_level: toLevel })
-    .eq('category_id', categoryId)
-    .ilike('player_level', fromLevel.replace(/[\\%_]/g, (c) => `\\${c}`));
-  if (error) throw error;
+  for (const column of LEVEL_COLUMNS) {
+    const { error } = await supabase
+      .from('registrations')
+      .update({ [column]: toLevel })
+      .eq('category_id', categoryId)
+      .ilike(column, fromLevel.replace(/[\\%_]/g, (c) => `\\${c}`));
+    if (error) throw error;
+  }
 }
 
 export async function updateRegistration(registrationId, patch) {

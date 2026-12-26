@@ -1,4 +1,4 @@
-// Skill levels inside a random partner category (e.g. Beginner, Novice) and
+// Skill levels inside a doubles category (e.g. Beginner, Novice) and
 // the organizer's "can't be partners" rules between them. Players pick a
 // level when they register (registrations.player_level); the organizer can
 // move them. The draw (drawPartners in partnerDraw.js) keeps blocked level
@@ -46,6 +46,18 @@ export function levelsOf(category) {
 
 export const hasLevels = (category) => levelsOf(category).length > 0;
 
+// Doubles where the two players sign up together (no partner draw).
+export const isPairCategory = (category) => /doubles/i.test(category?.match_type || '') && !category?.random_partner;
+
+// The levels each player of an entry picks from. A pair category needs at
+// least two: with one, everyone has the same level and asking says nothing.
+export function entryLevels(category) {
+  if (category?.random_partner) return levelsOf(category);
+  if (!isPairCategory(category)) return [];
+  const levels = levelsOf(category);
+  return levels.length > 1 ? levels : [];
+}
+
 export function levelIndex(levels, name) {
   return levels.findIndex((l) => sameName(l.name, name));
 }
@@ -60,6 +72,13 @@ export function toneFor(levels, name) {
 export function playerLevel(player, levels) {
   const i = levelIndex(levels, player?.player_level);
   return i < 0 ? null : levels[i].name;
+}
+
+// The level of every player on one registration ('' when not set yet): one
+// for a single player, two for a pair.
+export function levelsOfEntry(reg, levels) {
+  const first = playerLevel(reg, levels) ?? '';
+  return reg?.player2_name ? [first, playerLevel({ player_level: reg.player2_level }, levels) ?? ''] : [first];
 }
 
 // The blocked combinations that still name two existing levels, each once,
@@ -128,18 +147,19 @@ export function comboLabel([a, b]) {
 }
 
 // The sentence the organizer reads back to players, e.g. "Two Novices won't
-// be partners. Every other pair is allowed."
-export function rulesSummary(blocked, levels) {
+// be partners. Every other pair is allowed." `pairs`: players sign up with
+// their own partner instead of being drawn.
+export function rulesSummary(blocked, levels, pairs = false) {
   if (levels.length === 0) return 'Players are paired from one pool.';
   if (blocked.length === 0) return 'Any two players can be partners.';
   const { same, mixed } = allCombos(levels);
   const total = same.length + mixed.length;
-  if (blocked.length === total) return 'Every combination is blocked, so the draw can’t follow the rules.';
+  if (blocked.length === total) return pairs ? 'Every combination is blocked, so no team can sign up.' : 'Every combination is blocked, so the draw can’t follow the rules.';
   const sameBlocked = blocked.filter(([a, b]) => sameName(a, b));
   const mixedBlocked = blocked.filter(([a, b]) => !sameName(a, b));
   const parts = [];
   if (sameBlocked.length === levels.length && levels.length > 1) {
-    parts.push('Players are always paired with someone from another level.');
+    parts.push(pairs ? 'The two players must be from different levels.' : 'Players are always paired with someone from another level.');
     if (!mixedBlocked.length) return parts[0];
   }
   else if (sameBlocked.length) {
@@ -156,6 +176,12 @@ export function rulesSummary(blocked, levels) {
 export function pairBreaks(pair, levels, blocked) {
   if (!blocked.length) return false;
   return isBlockedCombo(blocked, playerLevel(pair.a, levels), playerLevel(pair.b, levels));
+}
+
+// Why this pair can't sign up together, in words for the players, or ''.
+export function blockedPairMessage(blocked, a, b) {
+  if (!isBlockedCombo(blocked, a, b)) return '';
+  return sameName(a, b) ? `Two ${a} players can’t be a team in this category.` : `${a} and ${b} players can’t be a team in this category.`;
 }
 
 // Players grouped by level, in level order, plus "No level" for anyone

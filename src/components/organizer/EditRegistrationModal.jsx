@@ -5,7 +5,8 @@ import FormField, { inputClass } from '../ui/FormField';
 import Select from '../ui/Select';
 import ProfileLinkField from '../ui/ProfileLinkField';
 import { isValidProfileUrl, normalizeProfileUrl } from '../../utils/socialProfile';
-import { levelsOf, playerLevel, toneFor } from '../../utils/partnerLevels';
+import { blockedOf, blockedPairMessage, entryLevels, playerLevel } from '../../utils/partnerLevels';
+import LevelButtons from './LevelButtons';
 import TeamRosterEditor from '../teams/TeamRosterEditor';
 import { isTeamEvent, normalizeRoster, rosterMax, rosterProblems, starterRoster, TEAM_MIN } from '../../utils/teamRoster';
 
@@ -38,6 +39,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
   const [shirt2, setShirt2] = useState(registration.player2_shirt_size || '');
   const [rating, setRating] = useState(registration.player_rating == null ? '' : String(registration.player_rating));
   const [level, setLevel] = useState(registration.player_level || '');
+  const [level2, setLevel2] = useState(registration.player2_level || '');
   const [rosterRows, setRosterRows] = useState(() => rosterRowsOf(registration));
   const [saving, setSaving] = useState(false);
 
@@ -55,19 +57,23 @@ export default function EditRegistrationModal({ registration, categories, inBrac
     setShirt2(registration.player2_shirt_size || '');
     setRating(registration.player_rating == null ? '' : String(registration.player_rating));
     setLevel(registration.player_level || '');
+    setLevel2(registration.player2_level || '');
     setRosterRows(rosterRowsOf(registration));
   }, [registration]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
-  // Random partner: one player per entry, with their own rating and (when
-  // the category has skill levels) their level.
+  // Random partner: one player per entry, with their own rating. Skill
+  // levels (when the category has them) are per player: two on a pair.
   const isRandomPartner = Boolean(selectedCategory?.random_partner);
-  const levels = isRandomPartner ? levelsOf(selectedCategory) : [];
+  const levels = entryLevels(selectedCategory);
   // The level as one of this category's names; a level the category no
   // longer has (or one from another category) shows as "No level yet".
   const chosenLevel = playerLevel({ player_level: level }, levels) || '';
   const levelChanged = chosenLevel.toLowerCase() !== (registration.player_level || '').toLowerCase();
   const isDoubles = isDoublesFormat(selectedCategory?.match_type) && !isRandomPartner;
+  const chosenLevel2 = isDoubles ? playerLevel({ player_level: level2 }, levels) || '' : '';
+  const level2Changed = chosenLevel2.toLowerCase() !== (registration.player2_level || '').toLowerCase();
+  const pairBlocked = isDoubles ? blockedPairMessage(blockedOf(selectedCategory, levels), chosenLevel, chosenLevel2) : '';
   // Team Event: the team name and its players. The organizer can always
   // change players, even after the team has started playing.
   const isTeam = isTeamEvent(selectedCategory);
@@ -94,6 +100,7 @@ export default function EditRegistrationModal({ registration, categories, inBrac
         player2_social_url: isDoubles ? normalizeProfileUrl(profile2) : null,
         ...(isRandomPartner || registration.player_rating != null ? { player_rating: ratingValue == null ? null : Math.round(ratingValue * 100) / 100 } : {}),
         ...(levels.length && levelChanged ? { player_level: chosenLevel || null } : {}),
+        ...(levels.length && isDoubles && level2Changed ? { player2_level: chosenLevel2 || null } : {}),
         ...(shirtSizes && !isTeam ? { player1_shirt_size: shirt1 || null, player2_shirt_size: isDoubles ? shirt2 || null : null } : {}),
         ...(isTeam ? { roster: normalizeRoster(rosterRows) } : {}),
       });
@@ -144,38 +151,30 @@ export default function EditRegistrationModal({ registration, categories, inBrac
           />
         )}
 
+        {levels.length > 0 && (
+          <FormField
+            label={isDoubles ? 'Player 1 level' : 'Skill level'}
+            hint={isDoubles ? undefined : 'The level this player plays at. Partners are drawn using your level rules.'}
+          >
+            <LevelButtons levels={levels} value={chosenLevel} onChange={setLevel} label={isDoubles ? 'Player 1 level' : 'Skill level'} />
+            {!chosenLevel && <p className="mt-1 text-[11px] font-semibold text-amber-700">No level yet. Tap one.</p>}
+            {chosenLevel && levelChanged && registration.partner_registration_id && (
+              <p className="mt-1 text-[11px] font-semibold text-amber-700">Partners are already drawn. Check the draw on the Brackets page after saving.</p>
+            )}
+          </FormField>
+        )}
+
         {isDoubles && (
           <FormField label="Player 2 name">
             <input value={player2} onChange={(e) => setPlayer2(e.target.value)} className={inputClass} />
           </FormField>
         )}
 
-        {levels.length > 0 && (
-          <FormField label="Skill level" hint="The level this player plays at. Partners are drawn using your level rules.">
-            <div role="radiogroup" aria-label="Skill level" className="flex flex-wrap gap-2">
-              {levels.map((l) => {
-                const on = chosenLevel === l.name;
-                return (
-                  <button
-                    key={l.name}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => setLevel(l.name)}
-                    className={`press-scale flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-sm font-bold ring-1 ${
-                      on ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50'
-                    }`}
-                  >
-                    <span className={`h-2.5 w-2.5 rounded-full ${toneFor(levels, l.name).dot} ${on ? 'ring-2 ring-white' : ''}`} aria-hidden="true" />
-                    {l.name}
-                  </button>
-                );
-              })}
-            </div>
-            {!chosenLevel && <p className="mt-1 text-[11px] font-semibold text-amber-700">No level yet. Tap one.</p>}
-            {chosenLevel && levelChanged && registration.partner_registration_id && (
-              <p className="mt-1 text-[11px] font-semibold text-amber-700">Partners are already drawn. Check the draw on the Brackets page after saving.</p>
-            )}
+        {levels.length > 0 && isDoubles && (
+          <FormField label="Player 2 level">
+            <LevelButtons levels={levels} value={chosenLevel2} onChange={setLevel2} label="Player 2 level" />
+            {!chosenLevel2 && <p className="mt-1 text-[11px] font-semibold text-amber-700">No level yet. Tap one.</p>}
+            {pairBlocked && <p className="mt-1 text-[11px] font-semibold text-amber-700">{pairBlocked} You can still save.</p>}
           </FormField>
         )}
 

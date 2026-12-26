@@ -3,14 +3,15 @@ import { ArrowDown, ArrowUp, Layers, Plus, Trash2 } from 'lucide-react';
 import { countPlayersAtLevel, movePlayersToLevel } from '../../data/eventsApi';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
-import { LEVEL_PRESETS, MAX_LEVELS, blockedOf, levelsOf, toneFor } from '../../utils/partnerLevels';
+import { LEVEL_PRESETS, MAX_LEVELS, blockedOf, isPairCategory, levelsOf, toneFor } from '../../utils/partnerLevels';
 import { inputClass } from '../ui/FormField';
 import Switch from '../ui/Switch';
 import PartnerRulesEditor from './PartnerRulesEditor';
 
-// Category editor → Random partner → "Skill levels": small groups inside
-// this category (e.g. Beginner, Novice) that players pick when they
-// register, plus the "can't be partners" rules the draw follows. Names and
+// Category editor → "Skill levels" of a doubles category: small groups
+// inside it (e.g. Beginner, Novice) that players pick when they register,
+// plus the "can't be partners" rules, followed by the partner draw (random
+// partner) or by the sign-up form (players bring a partner). Names and
 // notes save when the field loses focus; renaming a level carries its
 // players along, removing one asks where they go.
 
@@ -22,6 +23,7 @@ export default function PartnerLevelsCard({ category, commit, disabled = false }
   const levels = levelsOf(category);
   const blocked = blockedOf(category, levels);
   const on = levels.length > 0;
+  const pairs = isPairCategory(category);
   // Presets are offered only while the levels are still a preset as it was
   // applied (no descriptions yet), so a tap can't wipe custom levels.
   const untouched =
@@ -36,7 +38,7 @@ export default function PartnerLevelsCard({ category, commit, disabled = false }
   const turnOff = async () => {
     const ok = await confirm({
       title: 'Turn off skill levels?',
-      message: 'Players are then paired from one pool, and the "can’t be partners" rules are removed. Levels players already picked are kept on their registration.',
+      message: `${pairs ? 'Players are no longer asked their level' : 'Players are then paired from one pool'}, and the "can’t be partners" rules are removed. Levels players already picked are kept on their registration.`,
       confirmLabel: 'Turn off',
       danger: false,
     });
@@ -137,8 +139,14 @@ export default function PartnerLevelsCard({ category, commit, disabled = false }
           </div>
           <p className="text-xs text-ink-500">
             {on
-              ? 'Like small groups inside this category. Players pick one when they register; you can move them later.'
-              : 'Off · Players are paired from one pool.'}
+              ? pairs
+                ? levels.length > 1
+                  ? 'Both players pick their level when they register, and you see it in Registrations. You can change it later.'
+                  : 'Add another level. With only one, players aren’t asked.'
+                : 'Like small groups inside this category. Players pick one when they register; you can move them later.'
+              : pairs
+                ? 'Off · Turn on to see who is Novice, Intermediate and so on.'
+                : 'Off · Players are paired from one pool.'}
           </p>
         </div>
         <Switch checked={on} disabled={disabled} onChange={(v) => (v ? start(LEVEL_PRESETS[0].levels) : turnOff())} />
@@ -244,9 +252,11 @@ export default function PartnerLevelsCard({ category, commit, disabled = false }
           <div className="flex flex-col gap-2 border-t border-ink-100 pt-3">
             <div>
               <div className="text-sm font-bold text-ink-900">Can&apos;t be partners</div>
-              <p className="text-xs text-ink-500">Choose which levels the draw keeps apart. You can also change this on the draw screen.</p>
+              <p className="text-xs text-ink-500">
+                {pairs ? 'Players can’t sign up together with these levels.' : 'Choose which levels the draw keeps apart. You can also change this on the draw screen.'}
+              </p>
             </div>
-            <PartnerRulesEditor levels={levels} blocked={blocked} disabled={disabled} onChange={(next) => save(levels, next)} />
+            <PartnerRulesEditor pairs={pairs} levels={levels} blocked={blocked} disabled={disabled} onChange={(next) => save(levels, next)} />
           </div>
         </>
       )}

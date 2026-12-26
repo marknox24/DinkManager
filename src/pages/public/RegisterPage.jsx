@@ -27,7 +27,7 @@ import { isValidProfileUrl, normalizeProfileUrl } from '../../utils/socialProfil
 import { rememberRegistration, statusPath } from '../../utils/refunds';
 import { copyToClipboard } from '../../utils/clipboard';
 import LevelPicker from '../../components/public/LevelPicker';
-import { levelsOf } from '../../utils/partnerLevels';
+import { blockedOf, blockedPairMessage, entryLevels } from '../../utils/partnerLevels';
 import LoadingScreen from '../../components/ui/LoadingScreen';
 import TeamRosterEditor from '../../components/teams/TeamRosterEditor';
 import { isTeamEvent, normalizeRoster, rosterMax, rosterProblems, starterRoster } from '../../utils/teamRoster';
@@ -102,6 +102,7 @@ export default function RegisterPage() {
   const [player2Shirt, setPlayer2Shirt] = useState('');
   const [rating, setRating] = useState('');
   const [level, setLevel] = useState('');
+  const [level2, setLevel2] = useState('');
   // Team Event: the players under the team name (blank rows allowed).
   const [rosterRows, setRosterRows] = useState(starterRoster);
   const [paymentProofPath, setPaymentProofPath] = useState(null);
@@ -175,10 +176,13 @@ export default function RegisterPage() {
   const ratingRequired = askRating && selectedCategory?.ask_rating === 'required';
   const ratingValue = rating.trim() === '' ? null : Number(rating);
   const ratingOk = ratingValue == null ? !ratingRequired : Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10;
-  // Skill levels inside a random partner category: the player picks one.
-  const levels = isRandomPartner ? levelsOf(selectedCategory) : [];
+  // Skill levels inside a doubles category: each player on the form picks
+  // one. A pair the organizer's rules keep apart can't sign up together.
+  const levels = entryLevels(selectedCategory);
   const chosenLevel = levels.find((l) => l.name === level)?.name || '';
-  const levelOk = levels.length === 0 || Boolean(chosenLevel);
+  const chosenLevel2 = isDoubles ? levels.find((l) => l.name === level2)?.name || '' : '';
+  const pairBlocked = isDoubles ? blockedPairMessage(blockedOf(selectedCategory, levels), chosenLevel, chosenLevel2) : '';
+  const levelOk = levels.length === 0 || Boolean(chosenLevel && (!isDoubles || (chosenLevel2 && !pairBlocked)));
   // Registration settings (event Settings > Registration). Each switch asks
   // for the field and requires it; switched off, the field isn't on the form
   // at all. Email and ID photos were always asked, so an event without the
@@ -219,7 +223,9 @@ export default function RegisterPage() {
       if (!player1Name.trim()) m.player1Name = isTeam ? 'Enter your team name.' : isDoubles ? 'Enter player 1’s name.' : 'Enter your name.';
       if (rosterBlocker) m.roster = rosterBlocker;
       if (isDoubles && !player2Name.trim()) m.player2Name = 'Enter player 2’s name.';
-      if (!levelOk) m.level = 'Pick your level.';
+      if (levels.length && !chosenLevel) m.level = isDoubles ? 'Pick player 1’s level.' : 'Pick your level.';
+      if (levels.length && isDoubles && !chosenLevel2) m.level2 = 'Pick player 2’s level.';
+      if (pairBlocked) m.level2 = pairBlocked;
       if (askRating && !ratingOk) m.rating = ratingValue == null ? 'Enter your rating.' : 'Enter a rating between 0 and 10, like 3.25.';
       const profiles = isDoubles ? [player1Profile, player2Profile] : [player1Profile];
       profiles.forEach((p, i) => {
@@ -335,6 +341,7 @@ export default function RegisterPage() {
         player2_name: isDoubles ? player2Name.trim() : null,
         ...(askRating && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
         ...(chosenLevel ? { player_level: chosenLevel } : {}),
+        ...(chosenLevel2 ? { player2_level: chosenLevel2 } : {}),
         ...(isTeam ? { roster: teamPlayers.map((p) => (askShirt ? p : { name: p.name, gender: p.gender })) } : {}),
         player_email: email.trim() || null,
         phone: phone.trim(),
@@ -659,7 +666,13 @@ export default function RegisterPage() {
                 </div>
               )}
               {levels.length > 0 && (
-                <LevelPicker levels={levels} value={chosenLevel} onChange={setLevel} error={missing.level} />
+                <LevelPicker
+                  levels={levels}
+                  value={chosenLevel}
+                  onChange={setLevel}
+                  error={missing.level}
+                  {...(isDoubles ? { label: 'Player 1 level', hint: '' } : {})}
+                />
               )}
               {isDoubles && (
                 <FormField label="Player 2 name" required error={missing.player2Name}>
@@ -672,6 +685,16 @@ export default function RegisterPage() {
                     className={fieldClass('player2Name')}
                   />
                 </FormField>
+              )}
+              {isDoubles && levels.length > 0 && (
+                <LevelPicker
+                  levels={levels}
+                  value={chosenLevel2}
+                  onChange={setLevel2}
+                  error={missing.level2 || pairBlocked}
+                  label="Player 2 level"
+                  hint="Pick the level each player really plays at. The organizer may adjust it."
+                />
               )}
               {askProfile && (
                 <>
