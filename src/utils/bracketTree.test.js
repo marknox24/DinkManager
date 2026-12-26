@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bracketTreeApplies, buildBracketTreesForCategory, computeReadySingleEliminationMatches, treeHasRealMatch } from './bracketTree.js';
+import { buildDoubleEliminationTree, planDoubleEliminationRound1 } from './doubleElimination.js';
 import { planSingleEliminationRound1 } from './scheduling.js';
 
 const team = (id) => ({ id, player1_name: id, player2_name: null });
@@ -768,4 +769,13 @@ test('Team Event: a best-of-3 meeting is one box with matches won, and its winne
   assert.equal(box.winnerSide, 'a');
   assert.equal(box.status, 'completed');
   assert.equal(podiumFromTree(trees[0]).places[0].names[0], 'Lions');
+});
+
+test('a split Double Elimination has a real match from the placement round on, byes or not', () => {
+  for (const n of [8, 10, 16, 32]) {
+    const bracket = { id: 'b', letter: 'A' };
+    const teams = Array.from({ length: n }, (_, i) => ({ id: `t${i}`, bracket_id: 'b', player1_name: `P${i}` }));
+    const { rows } = planDoubleEliminationRound1([bracket], teams, { style: 'split', grandFinal: true });
+    assert.equal(treeHasRealMatch(buildDoubleEliminationTree('A', rows, teams)), true, `${n} teams`);
+  }
 });

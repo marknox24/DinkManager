@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeftRight, ChevronDown, FileText, Flag, LayoutGrid, Lock, ListOrdered, Pencil, Printer, Radio, RefreshCw, Sparkles, Timer, Trash2, Trophy } from 'lucide-react';
 import { getUmpireWorkload, listCategories, listUmpires } from '../../../data/eventsApi';
 import {
@@ -75,6 +75,7 @@ import { isPermanentRejection } from '../../../lib/syncQueue';
 import { usableCourts } from '../../../utils/courts';
 import { bracketCourtMap, bracketSetOf, bracketSets, categoryCourts, compareForPlay, courtPerBracket, courtsLabel, lettersLabel, playOrderSummary, poolLetters } from '../../../utils/bracketSets';
 import { formatDuration } from '../../../utils/format';
+import { usesPlacementDraw } from '../../../utils/placementDraw';
 import { isDoubleElimination, isKnockoutFormat } from '../../../utils/formats';
 import { isLowerSide } from '../../../utils/doubleElimination';
 import { clearBlockedReason, forfeitResult, hasDependentMatch } from '../../../utils/forfeit';
@@ -113,6 +114,8 @@ export default function MatchListPage() {
   const [categories, setCategories] = useState([]);
   const [umpires, setUmpires] = useState([]);
   const [activeCatIdx, setActiveCatIdx] = useState(0);
+  // Opened from the Brackets page for one category.
+  const openCategoryId = useRef(useLocation().state?.categoryId ?? null);
   const [brackets, setBrackets] = useState([]);
   const [matches, setMatches] = useState([]);
   const [liveMatches, setLiveMatches] = useState([]);
@@ -185,6 +188,11 @@ export default function MatchListPage() {
       return;
     }
     setCategories(cats || []);
+    if (openCategoryId.current) {
+      const i = (cats || []).findIndex((c) => c.id === openCategoryId.current);
+      openCategoryId.current = null;
+      if (i > 0) setActiveCatIdx(i);
+    }
     setUmpires(ump || []);
     setLoaded(true);
   }, [eventId, pushToast]);
@@ -1223,10 +1231,17 @@ export default function MatchListPage() {
           ) : brackets.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-ink-200 bg-white p-8 text-center">
               <ListOrdered size={22} className="mx-auto mb-2 text-ink-300" />
-              <p className="text-sm font-semibold text-ink-700">No brackets drawn yet for {activeCategory?.name}</p>
-              <p className="mt-1 text-xs text-ink-400">Draw brackets first, then come back to generate the match list.</p>
+              <p className="text-sm font-semibold text-ink-700">
+                {usesPlacementDraw(activeCategory) ? 'The placement round isn’t drawn yet for' : 'No brackets drawn yet for'} {activeCategory?.name}
+              </p>
+              <p className="mt-1 text-xs text-ink-500">
+                {usesPlacementDraw(activeCategory)
+                  ? 'Draw it on the Brackets page. Its matches are created for you and show up here.'
+                  : 'Draw brackets first, then come back to generate the match list.'}
+              </p>
               <Link
                 to={`/events/${eventId}/brackets`}
+                state={{ categoryId: activeCategory?.id }}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700"
               >
                 Go to Brackets

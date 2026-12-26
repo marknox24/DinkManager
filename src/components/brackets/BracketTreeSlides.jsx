@@ -1,9 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import BracketTreeView from './BracketTreeView';
+import PlacementBoard from './PlacementBoard';
+import { fitScale } from '../../utils/tvFit';
 
 // How long each half of a Double Elimination bracket stays on a TV before it
 // slides to the other one.
-const SIDE_MS = 10000;
+export const SIDE_MS = 15000;
 // After someone taps a tab on a big screen, give them this long to read
 // before the TV starts sliding again.
 const PAUSE_AFTER_TAP_MS = 30000;
@@ -27,20 +29,64 @@ function TabProgress({ ms }) {
   );
 }
 
+// Scales one bracket so all of it is on screen: a TV can't be scrolled.
+// `minWidth` is the narrowest the bracket can be drawn before scaling.
+function FitBox({ minWidth, children }) {
+  const outerRef = useRef(null);
+  const innerRef = useRef(null);
+  const [fit, setFit] = useState({ scale: 1, width: 0 });
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return undefined;
+    const update = () => {
+      const width = outer.clientWidth;
+      const scale = fitScale({ width, height: outer.clientHeight, contentHeight: inner.offsetHeight, minWidth });
+      setFit((prev) => (Math.abs(prev.scale - scale) < 0.005 && prev.width === width ? prev : { scale, width }));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(outer);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [minWidth]);
+  return (
+    <div ref={outerRef} className="relative h-full w-full overflow-hidden">
+      <div
+        ref={innerRef}
+        className="absolute left-0 top-0 origin-top-left"
+        style={{ width: fit.width ? fit.width / fit.scale : '100%', transform: `scale(${fit.scale})` }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// The narrowest a side can be drawn: its round columns, the lines between
+// them, and the finals or champion at the end.
+const sideMinWidth = (tree, side) => {
+  const n = (side === 'lower' ? tree.losers : tree.rounds).length;
+  const trailing = side === 'lower' && tree.style !== 'split' ? 0 : 290;
+  return n * 200 + (n - 1) * 22 + trailing + 16;
+};
+
 // A Double Elimination tree is too tall to show both brackets on one screen,
 // so it shows one at a time: Upper bracket, then Lower bracket. On the venue
 // TV (`autoRotate`) it slides between them on its own; on a phone or tablet
-// nothing moves by itself and the viewer picks a side with the tabs. Any
+// nothing moves by itself and the viewer picks a side with the tabs. A Split
+// one shows only its placement round until that's all played. Any
 // other tree (or a Double Elimination one with no Lower bracket yet) is
 // drawn as before.
-export default function BracketTreeSlides({ tree, fullNames = false, autoRotate = false, intervalMs = SIDE_MS }) {
+export default function BracketTreeSlides({ tree, fullNames = false, autoRotate = false, intervalMs = SIDE_MS, liveMatches }) {
   const baseId = useId();
   const split = tree.style === 'split';
+  const inPlacement = split && tree.placement?.length > 0 && !tree.placementResults;
   const sides =
-    tree.kind === 'double' && tree.losers?.length > 0
+    !inPlacement && tree.kind === 'double' && tree.losers?.length > 0
       ? [
-          { id: 'upper', label: 'Upper bracket', note: split ? (tree.grandFinal ? 'With the Grand Final' : 'For the title') : null },
-          { id: 'lower', label: 'Lower bracket', note: split ? tree.lowerPrize : '1 life left' },
+          { id: 'upper', label: 'Upper bracket', note: split ? (tree.grandFinal ? 'Winner plays the Grand Final' : 'For the title') : null },
+          { id: 'lower', label: 'Lower bracket', note: split ? (tree.grandFinal ? 'Winner plays the Grand Final' : tree.lowerPrize) : '1 life left' },
         ]
       : null;
   const [index, setIndex] = useState(0);
@@ -53,13 +99,13 @@ export default function BracketTreeSlides({ tree, fullNames = false, autoRotate 
   const hasSides = Boolean(sides);
   useLayoutEffect(() => {
     const el = panelRefs.current[index];
-    if (!hasSides || !el) return undefined;
+    if (!hasSides || autoRotate || !el) return undefined;
     const update = () => setHeight(el.offsetHeight);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [index, hasSides]);
+  }, [index, hasSides, autoRotate]);
 
   const rotating = Boolean(sides) && autoRotate && pausedUntil === 0;
 
@@ -75,6 +121,7 @@ export default function BracketTreeSlides({ tree, fullNames = false, autoRotate 
     return () => clearTimeout(id);
   }, [pausedUntil]);
 
+  if (inPlacement) return <PlacementBoard tree={tree} fit={autoRotate} liveMatches={liveMatches} />;
   if (!sides) return <BracketTreeView tree={tree} fullNames={fullNames} />;
 
   const pick = (i) => {
@@ -91,12 +138,20 @@ export default function BracketTreeSlides({ tree, fullNames = false, autoRotate 
   };
 
   return (
-    <div className="flex w-full min-w-0 flex-col">
+    <div className={`flex w-full min-w-0 flex-col ${autoRotate ? 'h-full min-h-0' : ''}`}>
+      <div className={autoRotate ? 'mb-3 flex shrink-0 items-center justify-between gap-6 px-1' : 'contents'}>
+      {/* The TV names the bracket in letters the room can read. */}
+      {autoRotate && (
+        <h2 key={index} className="min-w-0 animate-fade-in truncate font-display text-3xl font-extrabold leading-tight text-ink-900">
+          {sides[index].label}
+          {sides[index].note && <span className="ml-3 text-lg font-semibold text-ink-600">{sides[index].note}</span>}
+        </h2>
+      )}
       <div
         role="tablist"
         aria-label="Which bracket to show"
         onKeyDown={onKeyDown}
-        className="mb-3 flex shrink-0 gap-1 self-center rounded-full bg-ink-100 p-1"
+        className={`flex shrink-0 gap-1 self-center rounded-full bg-ink-100 p-1 ${autoRotate ? '' : 'mb-3'}`}
       >
         {sides.map((s, i) => {
           const active = i === index;
@@ -116,18 +171,19 @@ export default function BracketTreeSlides({ tree, fullNames = false, autoRotate 
               }`}
             >
               {s.label}
-              {s.note && <span className={`ml-1.5 hidden text-xs font-semibold sm:inline ${active ? 'text-ink-500' : 'text-ink-400'}`}>· {s.note}</span>}
+              {s.note && !autoRotate && <span className={`ml-1.5 hidden text-xs font-semibold sm:inline ${active ? 'text-ink-500' : 'text-ink-400'}`}>· {s.note}</span>}
               {active && rotating && <TabProgress key={index} ms={intervalMs} />}
             </button>
           );
         })}
       </div>
+      </div>
       <div
-        className="min-w-0 overflow-hidden transition-[height] duration-500 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
-        style={height ? { height } : undefined}
+        className={`min-w-0 overflow-hidden ${autoRotate ? 'min-h-0 flex-1' : ''} transition-[height] duration-500 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none`}
+        style={!autoRotate && height ? { height } : undefined}
       >
         <div
-          className="flex items-start transition-transform duration-500 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
+          className={`flex transition-transform duration-500 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none ${autoRotate ? 'h-full' : 'items-start'}`}
           style={{ transform: `translateX(-${index * 100}%)` }}
         >
           {sides.map((s, i) => (
@@ -141,7 +197,13 @@ export default function BracketTreeSlides({ tree, fullNames = false, autoRotate 
               inert={i !== index}
               className="w-full min-w-0 shrink-0"
             >
-              <BracketTreeView tree={tree} fullNames={fullNames} side={s.id} />
+              {autoRotate ? (
+                <FitBox minWidth={sideMinWidth(tree, s.id)}>
+                  <BracketTreeView tree={tree} fullNames={fullNames} side={s.id} tv />
+                </FitBox>
+              ) : (
+                <BracketTreeView tree={tree} fullNames={fullNames} side={s.id} />
+              )}
             </div>
           ))}
         </div>

@@ -258,7 +258,7 @@ export default function RandomizerModal({ category, registrations, hasExistingBr
                   <span
                     key={reg.id}
                     style={!spot ? { transform: `translate(${jitterX}px, ${jitterY}px) rotate(${jitterR}deg)` } : undefined}
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-100 ${
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-transform duration-100 ${
                       spot ? 'scale-110 bg-brand-600 text-white shadow-lg shadow-brand-600/40' : 'bg-white text-ink-600 shadow-sm'
                     }`}
                   >

@@ -543,6 +543,8 @@ export function buildDoubleEliminationTree(letter, matches, teams = [], { lowerP
     if (row) {
       return {
         key,
+        matchId: row.id,
+        court: row.court ?? null,
         matchCode: row.match_code,
         teamA: row.team_a ? { label: teamLabel(row.team_a), isPlaceholder: false, teamId: row.team_a_id } : { label: nameOf(row.team_a_id), isPlaceholder: false, teamId: row.team_a_id },
         teamB: row.team_b ? { label: teamLabel(row.team_b), isPlaceholder: false, teamId: row.team_b_id } : { label: nameOf(row.team_b_id), isPlaceholder: false, teamId: row.team_b_id },
@@ -593,7 +595,7 @@ export function buildDoubleEliminationTree(letter, matches, teams = [], { lowerP
             key: `${letter}-GF2`,
             matchCode: null,
             teamA: { label: 'Played only if', isPlaceholder: true },
-            teamB: { label: 'the lower bracket champ wins', isPlaceholder: true },
+            teamB: { label: 'the lower champ wins', isPlaceholder: true },
             winnerSide: null,
             status: 'projected',
           };
@@ -625,6 +627,8 @@ export function buildDoubleEliminationTree(letter, matches, teams = [], { lowerP
       style: SPLIT,
       placement: roundsOf(['placement']),
       placementResults,
+      // Odd number of teams: the one that skips the placement round.
+      placementBye: meta.seeds.length % 2 === 1 ? nameOf(meta.seeds[0]) : null,
       rounds: roundsOf(['upper', 'upper_final']),
       losers: roundsOf(['lower', 'lower_final']),
       // With a Grand Final: the two bracket champions meet, so each tree

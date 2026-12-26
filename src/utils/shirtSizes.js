@@ -18,6 +18,7 @@ export function offeredShirtSizes(event) {
 export function tallyShirtSizes(registrations, sizes = ALL_SHIRT_SIZES) {
   const counts = new Map();
   let missing = 0;
+  let claimed = 0;
   for (const r of registrations) {
     if (r.status === 'denied' || r.status === 'refunded') continue;
     // A Team Event entry lists a shirt on each player of its roster.
@@ -28,12 +29,14 @@ export function tallyShirtSizes(registrations, sizes = ALL_SHIRT_SIZES) {
       if (size) counts.set(size, (counts.get(size) || 0) + 1);
       else missing += 1;
     }
+    claimed += shirtItems(r).filter((x) => x.claimedAt).length;
   }
   const order = [...sizes, ...[...counts.keys()].filter((s) => !sizes.includes(s))];
   return {
     sizes: order.filter((s) => counts.has(s)).map((size) => ({ size, count: counts.get(size) })),
     total: [...counts.values()].reduce((a, b) => a + b, 0),
     missing,
+    claimed,
   };
 }
 
@@ -44,4 +47,18 @@ export function shirtSizeLine(r) {
     : r.player2_name ? [r.player1_shirt_size, r.player2_shirt_size] : [r.player1_shirt_size];
   if (!sizes.some(Boolean)) return '';
   return sizes.map((s) => s || '—').join(' · ');
+}
+
+// The shirts of one entry, one per player, with when each was handed out:
+// [{ key, name, size, claimedAt }]. Keys match registration_shirts in
+// schema.sql: player1 / player2, or a Team Event player's name in lower case.
+export function shirtItems(r, { team = Array.isArray(r.roster) && r.roster.length > 0 } = {}) {
+  const claimed = r.shirts_claimed || {};
+  const item = (key, name, size) => ({ key, name, size: size || null, claimedAt: claimed[key] || null });
+  if (team) {
+    return (r.roster || [])
+      .filter((p) => String(p?.name || '').trim())
+      .map((p) => item(String(p.name).trim().replace(/\s+/g, ' ').toLowerCase(), p.name, p.shirt));
+  }
+  return [item('player1', r.player_name, r.player1_shirt_size), ...(r.player2_name ? [item('player2', r.player2_name, r.player2_shirt_size)] : [])];
 }

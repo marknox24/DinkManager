@@ -21,6 +21,11 @@ export default function ShirtSizeTally({ tally }) {
           <span className="text-xs font-semibold text-ink-500">· {tally.total} total</span>
         </div>
       )}
+      {tally.claimed > 0 && (
+        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
+          {tally.claimed} claimed
+        </span>
+      )}
       {tally.missing > 0 && <span className="text-xs text-ink-400">{tally.missing} player{tally.missing === 1 ? '' : 's'} without a size</span>}
     </div>
   );

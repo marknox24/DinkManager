@@ -3,6 +3,7 @@ import { UserPlus } from 'lucide-react';
 import Modal from '../ui/Modal';
 import FormField, { inputClass } from '../ui/FormField';
 import Select from '../ui/Select';
+import ShirtSizeField from '../public/ShirtSizeField';
 import TeamRosterEditor from '../teams/TeamRosterEditor';
 import { isTeamEvent, normalizeRoster, rosterMax, rosterProblems, starterRoster } from '../../utils/teamRoster';
 
@@ -10,13 +11,19 @@ function isDoublesFormat(matchType) {
   return /doubles/i.test(matchType || '');
 }
 
-export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, onClose }) {
+// shirtSizes: the sizes the event offers, when it asks for T-shirt sizes
+// (null otherwise, and the size buttons aren't shown). One shirt per player:
+// two on a doubles entry. Always optional here, since the organizer may not
+// know the size yet.
+export default function AddPlayerModal({ categories, defaultCategoryId, shirtSizes = null, onAdd, onClose }) {
   const [categoryId, setCategoryId] = useState(defaultCategoryId || categories[0]?.id || '');
   const [player1, setPlayer1] = useState('');
   const nameRef = useRef(null);
   const [player2, setPlayer2] = useState('');
   const [clubName, setClubName] = useState('');
   const [rating, setRating] = useState('');
+  const [shirt1, setShirt1] = useState('');
+  const [shirt2, setShirt2] = useState('');
   const [rosterRows, setRosterRows] = useState(starterRoster);
   const [saving, setSaving] = useState(false);
   const [addedCount, setAddedCount] = useState(0);
@@ -44,6 +51,7 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
         player2_name: isDoubles ? player2.trim() : null,
         club_name: clubName.trim() || null,
         ...(isRandomPartner && ratingValue != null ? { player_rating: Math.round(ratingValue * 100) / 100 } : {}),
+        ...(shirtSizes && !isTeam ? { player1_shirt_size: shirt1 || null, player2_shirt_size: isDoubles ? shirt2 || null : null } : {}),
         ...(isTeam ? { roster: normalizeRoster(rosterRows) } : {}),
       });
       setAddedCount((c) => c + 1);
@@ -51,6 +59,8 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
       setPlayer2('');
       setClubName('');
       setRating('');
+      setShirt1('');
+      setShirt2('');
       setRosterRows(starterRoster());
       nameRef.current?.focus();
     } catch {
@@ -62,10 +72,13 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
   };
 
   // Enter adds the player and goes back to the name field, for quick entry.
+  // Not while a T-shirt size is still unpicked, so it isn't skipped by
+  // accident; the Add button still works without one.
+  const shirtUnpicked = shirtSizes && !isTeam && (!shirt1 || (isDoubles && !shirt2));
   const onEnter = (e) => {
     if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleAdd();
+      if (!shirtUnpicked) handleAdd();
     }
   };
 
@@ -88,7 +101,7 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
 
         {isTeam && (
           <div className="flex flex-col gap-1.5">
-            <TeamRosterEditor value={rosterRows} onChange={setRosterRows} max={teamMax} error={rosterBlocker || undefined} idPrefix="add-roster" />
+            <TeamRosterEditor value={rosterRows} onChange={setRosterRows} max={teamMax} shirtSizes={shirtSizes} error={rosterBlocker || undefined} idPrefix="add-roster" />
             <p className="text-[11px] text-ink-400">You can leave players blank and add them later with Edit.</p>
           </div>
         )}
@@ -97,6 +110,19 @@ export default function AddPlayerModal({ categories, defaultCategoryId, onAdd, o
           <FormField label="Player 2 name">
             <input value={player2} onChange={(e) => setPlayer2(e.target.value)} className={inputClass} />
           </FormField>
+        )}
+
+        {shirtSizes && !isTeam && (
+          <ShirtSizeField
+            sizes={shirtSizes}
+            photos={[]}
+            required={false}
+            isDoubles={isDoubles}
+            player1={shirt1}
+            player2={shirt2}
+            onPlayer1={setShirt1}
+            onPlayer2={setShirt2}
+          />
         )}
 
         {isRandomPartner && (

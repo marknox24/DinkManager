@@ -39,7 +39,7 @@ import { applyManualOrder, hasManualOrder, rankWithWithdrawn } from '../../../ut
 import { matchLevelLabel } from '../../../data/playoffApi';
 import { categoryLadder } from '../../../utils/playoffLadder';
 import { bracketTreeApplies, buildBracketTreesForCategory, treeHasRealMatch } from '../../../utils/bracketTree';
-import BracketTreeSlides from '../../../components/brackets/BracketTreeSlides';
+import BracketTreeSlides, { SIDE_MS } from '../../../components/brackets/BracketTreeSlides';
 import { PartnerReveal, usePartnerDraw } from '../../../components/brackets/PartnerRevealView';
 import { revealDurationMs } from '../../../utils/partnerDraw';
 import { podiumFromStandings, podiumFromTree } from '../../../utils/podium';
@@ -105,22 +105,22 @@ function CourtChip({ court, match }) {
         match ? 'bg-emerald-50 ring-1 ring-emerald-200' : 'bg-ink-50/70 ring-1 ring-ink-100'
       }`}
     >
-      <span className={`shrink-0 text-[10px] font-extrabold ${match ? 'text-emerald-700' : 'text-ink-400'}`}>C{court}</span>
+      <span className={`shrink-0 text-[10px] 2xl:text-sm font-extrabold ${match ? 'text-emerald-700' : 'text-ink-400'}`}>C{court}</span>
       {match ? (
         <>
           <Radio size={8} className="shrink-0 animate-pulse text-emerald-500 motion-reduce:animate-none" />
-          <span className="min-w-0 truncate text-[10px] font-semibold text-ink-800">
+          <span className="min-w-0 truncate text-[10px] 2xl:text-sm font-semibold text-ink-800">
             {match.tie_slot && <span className="text-ink-400">{slotLabel(match.tie_slot)} · </span>}
             {briefTeamName(match.team_a, Boolean(match.tie_slot))} v {briefTeamName(match.team_b, Boolean(match.tie_slot))}
           </span>
           {hasLiveScore(match) && (
-            <span className="shrink-0 text-[10px] font-black tabular-nums text-emerald-700">
+            <span className="shrink-0 text-[10px] 2xl:text-sm font-black tabular-nums text-emerald-700">
               {match.live_score.a}–{match.live_score.b}
             </span>
           )}
         </>
       ) : (
-        <span className="text-[10px] text-ink-300">Open</span>
+        <span className="text-[10px] 2xl:text-sm text-ink-300">Open</span>
       )}
     </div>
   );
@@ -421,7 +421,12 @@ export default function PreviewDisplayPage() {
     const teamsWithLetter = teams.map((t) => ({ ...t, bracket_letter: t.bracket_letter ?? letterByBracketId.get(t.bracket_id) }));
     return buildBracketTreesForCategory(withLadder, matches, teamsWithLetter).trees.filter(treeHasRealMatch);
   }, [category, matches, teams, brackets]);
-  const { page: treesPage, pageIndex: treePageIndex, totalPages: treeTotalPages } = usePagedItems(categoryTrees, 1, TREE_MS);
+  const { page: treesPage, pageIndex: treePageIndex, totalPages: treeTotalPages } = usePagedItems(
+    categoryTrees,
+    1,
+    // Several Double Elimination brackets: each stays for both of its sides.
+    categoryTrees.some((t) => t.kind === 'double') ? 2 * SIDE_MS : TREE_MS
+  );
   // Single Elimination (or a playoff ladder) gets its own, much more
   // compact layout — see isSingleElim below — so the bracket tree can be
   // the primary content, full height, with no other cards competing for
@@ -610,8 +615,8 @@ export default function PreviewDisplayPage() {
       {isWide && isSingleElim ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/60 bg-white/95 px-4 py-2.5 shadow-[0_8px_30px_rgb(0,0,0,0.06)] lg:bg-white/70 lg:backdrop-blur-xl">
           <div className="min-w-0 shrink-0">
-            <div className="truncate font-display text-base font-extrabold tracking-tight text-ink-900">{event?.name}</div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
+            <div className="truncate font-display text-base 2xl:text-2xl font-extrabold tracking-tight text-ink-900">{event?.name}</div>
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-500 2xl:text-base">
               <span className="truncate">{category?.name}</span>
               {stale ? (
                 <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700">
@@ -619,7 +624,7 @@ export default function PreviewDisplayPage() {
                 </span>
               ) : (
                 lastUpdated && (
-                  <span className="shrink-0 text-[10px] font-medium text-ink-300">
+                  <span className="shrink-0 text-[10px] font-medium text-ink-500 2xl:text-sm">
                     {courtsInPlay}/{numCourts} courts in play
                   </span>
                 )
@@ -633,11 +638,11 @@ export default function PreviewDisplayPage() {
           </div>
           {progress.totalMatches > 0 && (
             <div className="shrink-0 text-right leading-tight">
-              <div className="flex items-center justify-end gap-1.5 text-sm font-extrabold text-ink-900">
+              <div className="flex items-center justify-end gap-1.5 text-sm font-extrabold text-ink-900 2xl:text-xl">
                 <Timer size={15} className="text-brand-500" />
                 {progress.remaining > 0 ? `~${formatDuration(progress.estimatedMinutes)}` : 'Done'}
               </div>
-              <div className="text-[10px] font-semibold text-ink-400">
+              <div className="text-[10px] font-semibold text-ink-500 2xl:text-sm">
                 {progress.remaining > 0 ? `${progress.remaining} left` : 'All played'}
               </div>
             </div>
@@ -741,11 +746,15 @@ export default function PreviewDisplayPage() {
           )}
           {treesPage.map((tree) => (
             <div key={tree.key} className={`flex min-h-0 flex-1 flex-col overflow-hidden ${cardClass}`}>
-              <div className="flex shrink-0 items-center justify-between border-b border-ink-100/70 px-4 py-2">
-                <span className="font-display text-sm font-extrabold text-ink-900">{tree.title}</span>
-              </div>
-              <div className="flex min-h-0 flex-1 items-center justify-center p-2 sm:p-3">
-                <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} />
+              {/* Double Elimination names what's on show itself; the bracket
+                  letter only matters when there are several. */}
+              {(tree.kind !== 'double' || treeTotalPages > 1) && (
+                <div className="flex shrink-0 items-center justify-between border-b border-ink-100/70 px-4 py-2">
+                  <span className="font-display text-sm font-extrabold text-ink-900">{tree.title}</span>
+                </div>
+              )}
+              <div className={`flex min-h-0 flex-1 justify-center ${tree.kind === 'double' ? 'items-stretch p-4' : 'items-center p-2 sm:p-3'}`}>
+                <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} liveMatches={liveMatches} />
               </div>
             </div>
           ))}
@@ -841,7 +850,7 @@ export default function PreviewDisplayPage() {
                     <span className="font-display text-base font-extrabold text-ink-900">{tree.title}</span>
                   </div>
                   <div className="p-3 sm:p-4">
-                    <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} />
+                    <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} liveMatches={liveMatches} />
                   </div>
                 </div>
               ))}
@@ -854,7 +863,7 @@ export default function PreviewDisplayPage() {
                   <span className="font-display text-base font-extrabold text-ink-900">{tree.title}</span>
                 </div>
                 <div className="p-3 sm:p-4">
-                  <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} />
+                  <BracketTreeSlides tree={tree} fullNames={isWide} autoRotate={isWide} liveMatches={liveMatches} />
                 </div>
               </div>
             ))}

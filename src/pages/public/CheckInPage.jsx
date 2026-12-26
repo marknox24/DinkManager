@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, Loader2, Search, Users } from 'lucide-react';
+import { CheckCircle2, Loader2, Search, Shirt, Users } from 'lucide-react';
 import {
-  checkInPlayer,
-  expireCheckin,
+  claimCheckinShirts,
   getCheckinRegistration,
+  getCheckinShirts,
   listCheckinRoster,
   listCheckinRosterForEvent,
   loadPublicEventBundle,
   pollCheckinRegistration,
+  releaseSelfCheckIn,
+  selfCheckIn,
 } from '../../data/eventsApi';
 import { flattenCheckinRows, findOtherCategoryMatches } from '../../utils/checkin';
 import { useConfirm } from '../../context/ConfirmContext';
 import Logo from '../../components/ui/Logo';
 import LoadingScreen from '../../components/ui/LoadingScreen';
+import ShirtClaimCard from '../../components/public/ShirtClaimCard';
 
 // Was 4s: a hundred phones waiting on a partner meant ~25 queries/second.
 // 12s (+jitter, paused while the phone is hidden) is still quick enough that
@@ -91,7 +94,7 @@ export default function CheckInPage() {
 
   const [event, setEvent] = useState(undefined); // undefined = loading, null = not found
   const [categories, setCategories] = useState([]);
-  const [phase, setPhase] = useState('loading'); // loading | category | name | confirm | waiting | error
+  const [phase, setPhase] = useState('loading'); // loading | category | name | confirm | shirt | waiting | error
   const [categoryId, setCategoryId] = useState('');
   const [roster, setRoster] = useState([]);
   const [query, setQuery] = useState('');
@@ -101,6 +104,9 @@ export default function CheckInPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [expiredNotice, setExpiredNotice] = useState(false);
+  // This player's shirt (a team: every player's), when the event hands out
+  // shirts: [{ key, name, size, claimed_at }].
+  const [shirts, setShirts] = useState([]);
   const pollRef = useRef(null);
 
   const redirectToPreview = useCallback(
@@ -109,6 +115,49 @@ export default function CheckInPage() {
     },
     [event, navigate]
   );
+
+  // After a check-in: the T-shirt step while a shirt is still to be claimed,
+  // otherwise straight on (live screen, or waiting for the partner). A shirt
+  // list that can't load never holds up the check-in.
+  const continueAfterCheckIn = async (reg, slot) => {
+    let mine = [];
+    if (event.ask_shirt_size && reg[slot === 'player2' ? 'player2_checked_in_at' : 'player1_checked_in_at']) {
+      try {
+        const all = await getCheckinShirts(reg.id);
+        // A team's shirts are keyed by player name; one person claims them.
+        mine = isTeamCategory(reg.category_id) ? all : all.filter((s) => s.key === slot);
+      } catch {
+        // Go on without the shirt step.
+      }
+    }
+    setShirts(mine);
+    setActiveReg(reg);
+    setActiveSlot(slot);
+    setCategoryId(reg.category_id);
+    if (mine.some((s) => !s.claimed_at)) setPhase('shirt');
+    else if (isFullyCheckedIn(reg)) redirectToPreview(reg.category_id);
+    else setPhase('waiting');
+  };
+
+  const isTeamCategory = (catId) => categories.find((c) => c.id === catId)?.match_type === 'Team Event';
+
+  const claimShirts = async (keys) => {
+    const all = await claimCheckinShirts(activeReg.id, keys);
+    setShirts((prev) => prev.map((s) => all.find((x) => x.key === s.key) || s));
+  };
+
+  // Leaving the T-shirt step: the partner may have checked in meanwhile.
+  const leaveShirts = async () => {
+    let reg = activeReg;
+    try {
+      reg = (await getCheckinRegistration(activeReg.id)) || activeReg;
+    } catch {
+      // Offline for a moment: go on with what this phone knows.
+    }
+    setActiveReg(reg);
+    if (isFullyCheckedIn(reg)) redirectToPreview(reg.category_id);
+    else setPhase('waiting');
+  };
 
   // Resume a previous check-in on this device (revisited link / scanned the
   // QR again) instead of making them pick their name a second time.
@@ -126,14 +175,7 @@ export default function CheckInPage() {
           setPhase('category');
           return;
         }
-        if (isFullyCheckedIn(reg)) {
-          redirectToPreview(reg.category_id);
-          return;
-        }
-        setActiveReg(reg);
-        setActiveSlot(saved.slot);
-        setCategoryId(reg.category_id);
-        setPhase('waiting');
+        return continueAfterCheckIn(reg, saved.slot);
       })
       .catch(() => setPhase('category'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,7 +263,7 @@ export default function CheckInPage() {
 
     const expire = async () => {
       try {
-        await expireCheckin(activeRegId, activeSlot);
+        await releaseSelfCheckIn(activeRegId, activeSlot);
       } catch {
         // Even if the un-check write fails, still reset the local UI below
         // so they're not stuck staring at a stale waiting screen.
@@ -279,7 +321,7 @@ export default function CheckInPage() {
     setSubmitting(true);
     setErrorMsg('');
     try {
-      const reg = await checkInPlayer(selectedEntry.registrationId, selectedEntry.slot);
+      const reg = await selfCheckIn(selectedEntry.registrationId, selectedEntry.slot);
       saveCheckin(event.id, { registrationId: selectedEntry.registrationId, categoryId, slot: selectedEntry.slot });
 
       // Best-effort reminder only — same name, different category, not yet
@@ -302,20 +344,14 @@ export default function CheckInPage() {
               confirmLabel: 'Check in',
               danger: false,
             });
-            if (ok) await Promise.allSettled(matches.map((m) => checkInPlayer(m.regId, m.slot)));
+            if (ok) await Promise.allSettled(matches.map((m) => selfCheckIn(m.regId, m.slot)));
           }
         } catch {
           // Reminder couldn't load/save — not worth surfacing to the player.
         }
       }
 
-      if (isFullyCheckedIn(reg)) {
-        redirectToPreview(reg.category_id);
-        return;
-      }
-      setActiveReg(reg);
-      setActiveSlot(selectedEntry.slot);
-      setPhase('waiting');
+      await continueAfterCheckIn(reg, selectedEntry.slot);
     } catch (e) {
       setErrorMsg(e.message);
     } finally {
@@ -342,7 +378,7 @@ export default function CheckInPage() {
   const myName = activeSlot === 'player2' ? activeReg?.player2_name : activeReg?.player_name;
   // A Team Event entry is the team: one person checks the whole team in by
   // its team name.
-  const teamCheckIn = categories.find((c) => c.id === categoryId)?.match_type === 'Team Event';
+  const teamCheckIn = isTeamCategory(categoryId);
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-[#f3f6f8] px-4 py-8">
@@ -351,7 +387,7 @@ export default function CheckInPage() {
       <p className="mb-6 text-xs font-semibold uppercase tracking-wide text-brand-600">Event check-in</p>
 
       <div className="w-full max-w-sm">
-        {phase !== 'waiting' && (
+        {phase !== 'waiting' && phase !== 'shirt' && (
           <div className="mb-5 flex items-center gap-1.5">
             <div className={`h-1.5 flex-1 rounded-full ${phase !== 'category' ? 'bg-brand-600' : 'bg-ink-200'}`} />
             <div className={`h-1.5 flex-1 rounded-full ${['name', 'confirm'].includes(phase) ? 'bg-brand-600' : 'bg-ink-200'}`} />
@@ -466,6 +502,17 @@ export default function CheckInPage() {
           </div>
         )}
 
+        {phase === 'shirt' && activeReg && (
+          <ShirtClaimCard
+            items={shirts}
+            team={teamCheckIn}
+            name={myName}
+            continueLabel={isFullyCheckedIn(activeReg) ? 'Go to the live screen' : 'Continue'}
+            onClaim={claimShirts}
+            onContinue={leaveShirts}
+          />
+        )}
+
         {phase === 'waiting' && (
           <div className="rounded-3xl border border-ink-100 bg-white p-6 text-center shadow-sm">
             <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -483,6 +530,14 @@ export default function CheckInPage() {
                   <div className="mt-4 flex items-center justify-center gap-2 text-xs font-semibold text-ink-400">
                     <Loader2 size={14} className="animate-spin text-brand-500" /> This page updates automatically
                   </div>
+                  {shirts.some((s) => !s.claimed_at) && (
+                    <button
+                      onClick={() => setPhase('shirt')}
+                      className="press-scale mx-auto mt-4 flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold text-brand-700 ring-1 ring-brand-200 hover:bg-brand-50"
+                    >
+                      <Shirt size={15} /> Get your T-shirt
+                    </button>
+                  )}
                 </>
               )
             ) : (

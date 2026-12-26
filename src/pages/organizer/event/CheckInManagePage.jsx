@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Circle, Search, UserCheck, Users, X } from 'lucide-react';
-import { checkInPlayer, expireCheckin, listCategories, listRegistrations } from '../../../data/eventsApi';
-import { normalizeRoster } from '../../../utils/teamRoster';
+import { CheckCircle2, Circle, RefreshCw, Search, Shirt, UserCheck, Users, X } from 'lucide-react';
+import { checkInPlayer, expireCheckin, listCategories, listRegistrations, setShirtClaimed } from '../../../data/eventsApi';
+import { isTeamEvent, normalizeRoster } from '../../../utils/teamRoster';
+import { shirtItems } from '../../../utils/shirtSizes';
 import { findOtherCategoryMatches } from '../../../utils/checkin';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
@@ -21,6 +22,8 @@ const FILTERS = [
   { id: 'pending', label: 'Not checked in' },
   { id: 'done', label: 'Checked in' },
 ];
+// Only when the event hands out T-shirts.
+const SHIRT_FILTER = { id: 'shirt', label: 'No shirt yet' };
 
 // Flattens both slots of every approved registration into one player-per-row
 // list — check-in tracks individuals, not teams, so counts and search need
@@ -31,6 +34,8 @@ function flattenApprovedPlayers(registrations, categories) {
   registrations
     .filter((r) => r.status === 'approved')
     .forEach((r) => {
+      const team = isTeamEvent(categories.find((c) => c.id === r.category_id));
+      const shirts = shirtItems(r, { team });
       entries.push({
         key: `${r.id}-player1`,
         regId: r.id,
@@ -39,6 +44,8 @@ function flattenApprovedPlayers(registrations, categories) {
         partnerName: r.player2_name || null,
         // A Team Event entry checks in as one team; its players help find it.
         members: normalizeRoster(r.roster).map((m) => m.name),
+        shirts: team ? shirts : shirts.slice(0, 1),
+        team,
         club: r.club_name,
         categoryId: r.category_id,
         categoryName: categoryName(r.category_id),
@@ -52,6 +59,7 @@ function flattenApprovedPlayers(registrations, categories) {
           slot: 'player2',
           name: r.player2_name,
           partnerName: r.player_name,
+          shirts: shirts.slice(1),
           club: r.club_name,
           categoryId: r.category_id,
           categoryName: categoryName(r.category_id),
@@ -61,6 +69,29 @@ function flattenApprovedPlayers(registrations, categories) {
       }
     });
   return entries;
+}
+
+// A player's shirt on the check-in list: the size, and whether it was handed
+// out. Tap to mark it, tap again to undo.
+function ShirtButton({ shirt, showName, onClick }) {
+  const claimed = Boolean(shirt.claimedAt);
+  const size = shirt.size || 'No size';
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={claimed}
+      aria-label={`${shirt.name}, shirt ${size}: ${claimed ? 'claimed, tap to undo' : 'mark as claimed'}`}
+      title={claimed ? `Shirt claimed ${new Date(shirt.claimedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} — click to undo` : 'Mark the shirt as claimed'}
+      className={`press-scale inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-bold ring-1 ${
+        claimed ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50'
+      }`}
+    >
+      {claimed ? <CheckCircle2 size={13} /> : <Shirt size={13} />}
+      {showName && <span className="font-semibold">{shirt.name}</span>}
+      <span>{size}</span>
+      {claimed && !showName && <span className="hidden font-semibold sm:inline">· Claimed</span>}
+    </button>
+  );
 }
 
 export default function CheckInManagePage() {
@@ -162,6 +193,43 @@ export default function CheckInManagePage() {
     }
   };
 
+  // One shirt handed out, or taken back if it was marked by mistake.
+  const toggleShirt = async (entry, shirt) => {
+    if (blockIfOffline()) return;
+    try {
+      const claimed = await setShirtClaimed(entry.regId, shirt.key, !shirt.claimedAt);
+      setRegistrations((prev) => prev.map((r) => (r.id === entry.regId ? { ...r, shirts_claimed: claimed } : r)));
+    } catch (e) {
+      pushToast(e.message, 'error');
+    }
+  };
+
+  const askShirts = Boolean(event?.ask_shirt_size);
+  const shirtTotals = useMemo(() => {
+    const all = players.flatMap((p) => p.shirts);
+    return { total: all.length, claimed: all.filter((s) => s.claimedAt).length };
+  }, [players]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await reload();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  // Players check in and claim shirts on their own phones: pick that up when
+  // the organizer comes back to this tab.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [reload]);
+
   const totals = useMemo(() => ({ total: players.length, checkedIn: players.filter((p) => p.checkedIn).length }), [players]);
 
   const q = query.trim().toLowerCase();
@@ -174,6 +242,7 @@ export default function CheckInManagePage() {
           if (q && !p.name.toLowerCase().includes(q) && !p.members?.some((m) => m.toLowerCase().includes(q))) return false;
           if (filter === 'pending' && p.checkedIn) return false;
           if (filter === 'done' && !p.checkedIn) return false;
+          if (filter === 'shirt' && !p.shirts.some((s) => !s.claimedAt)) return false;
           return true;
         });
         return {
@@ -193,6 +262,15 @@ export default function CheckInManagePage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="font-display text-2xl font-bold text-ink-900">Check-in</h1>
             <ConnectionStatusPill />
+            <button
+              onClick={refresh}
+              disabled={refreshing}
+              aria-label="Refresh the list"
+              title="Refresh the list"
+              className="press-scale flex h-9 w-9 items-center justify-center rounded-full bg-white text-ink-500 ring-1 ring-ink-200 hover:bg-ink-50 disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+            </button>
           </div>
           <p className="text-sm text-ink-500">Who's arrived — search a name or scan the QR at the door.</p>
         </div>
@@ -223,6 +301,7 @@ export default function CheckInManagePage() {
           </div>
 
           <div className="mb-5 flex flex-col gap-4 rounded-2xl border border-ink-100 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
                 <UserCheck size={20} strokeWidth={2.3} />
@@ -239,9 +318,28 @@ export default function CheckInManagePage() {
                 </div>
               </div>
             </div>
+            {askShirts && (
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                  <Shirt size={20} strokeWidth={2.3} />
+                </span>
+                <div>
+                  <div className="font-display text-lg font-bold leading-none text-ink-900">
+                    {shirtTotals.claimed} <span className="text-ink-400">/ {shirtTotals.total} shirts claimed</span>
+                  </div>
+                  <div className="mt-1 h-1.5 w-40 overflow-hidden rounded-full bg-ink-100">
+                    <div
+                      className="h-full rounded-full bg-emerald-600"
+                      style={{ width: `${shirtTotals.total ? (shirtTotals.claimed / shirtTotals.total) * 100 : 0}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+            </div>
 
-            <div className="flex items-center gap-1 rounded-full bg-ink-50 p-1">
-              {FILTERS.map((f) => (
+            <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-ink-50 p-1 sm:rounded-full">
+              {(askShirts ? [...FILTERS, SHIRT_FILTER] : FILTERS).map((f) => (
                 <button
                   key={f.id}
                   onClick={() => setFilter(f.id)}
@@ -273,11 +371,11 @@ export default function CheckInManagePage() {
                 ) : (
                   <div className="divide-y divide-ink-50">
                     {visible.map((p) => (
+                      <div key={p.key} className={askShirts && !p.team ? 'flex items-center pr-3 sm:pr-5' : ''}>
                       <button
-                        key={p.key}
                         onClick={() => toggleCheckin(p)}
                         title={p.checkedIn ? 'Checked in — click to undo' : 'Check in manually'}
-                        className="flex w-full items-center gap-3 px-5 py-3 text-left transition hover:bg-ink-50/60"
+                        className="flex w-full min-w-0 items-center gap-3 px-5 py-3 text-left transition hover:bg-ink-50/60"
                       >
                         {p.checkedIn ? (
                           <CheckCircle2 size={18} className="shrink-0 text-brand-500" />
@@ -289,7 +387,7 @@ export default function CheckInManagePage() {
                             {p.name}
                             {p.partnerName && <span className="font-normal text-ink-400"> &nbsp;with {p.partnerName}</span>}
                           </div>
-                          {p.members?.length > 0 && <div className="truncate text-xs text-ink-500">{p.members.join(' · ')}</div>}
+                          {p.members?.length > 0 && !askShirts && <div className="truncate text-xs text-ink-500">{p.members.join(' · ')}</div>}
                           {p.club && <div className="truncate text-xs text-ink-400">{p.club}</div>}
                         </div>
                         {p.checkedIn && p.checkedInAt && (
@@ -298,6 +396,14 @@ export default function CheckInManagePage() {
                           </div>
                         )}
                       </button>
+                      {askShirts && p.shirts.length > 0 && (
+                        <div className={p.team ? 'flex flex-wrap gap-1.5 px-5 pb-3 pl-[50px]' : 'shrink-0'}>
+                          {p.shirts.map((s) => (
+                            <ShirtButton key={s.key} shirt={s} showName={p.team} onClick={() => toggleShirt(p, s)} />
+                          ))}
+                        </div>
+                      )}
+                      </div>
                     ))}
                   </div>
                 )}

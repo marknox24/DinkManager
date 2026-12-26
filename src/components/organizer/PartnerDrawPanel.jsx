@@ -9,15 +9,17 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { clearPartnerDraw, createRegistration, revealPartnerDraw, savePartnerDraw, updateCategory, updateRegistration, updateRegistrationStatus } from '../../data/eventsApi';
 import { formatRating, levelCheck, pairRating, pairsFromRegistrations, ratingBands, revealDurationMs } from '../../utils/partnerDraw';
 import { blockedOf, comboLabel, groupByLevel, levelsOf, playerLevel, rulesSummary, toneFor } from '../../utils/partnerLevels';
+import { usesPlacementDraw } from '../../utils/placementDraw';
 import { exportPng } from '../../utils/exportImage';
 import AddPlayerModal from './AddPlayerModal';
+import { offeredShirtSizes } from '../../utils/shirtSizes';
 import PartnerDrawModal from './PartnerDrawModal';
 import PartnerRulesEditor from './PartnerRulesEditor';
 
 // The four steps of a random partner category, shown above the panel and the
 // brackets so the organizer always knows what comes next.
-export function PartnerSteps({ step }) {
-  const steps = ['Players', 'Partners', 'Brackets', 'Matches'];
+export function PartnerSteps({ step, placement = false }) {
+  const steps = ['Players', 'Partners', placement ? 'Placement draw' : 'Brackets', 'Matches'];
   return (
     <ol className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 text-xs font-bold [scrollbar-width:none]" aria-label="Random partner setup">
       {steps.map((label, i) => {
@@ -449,7 +451,7 @@ export default function PartnerDrawPanel({
                   onClick={onDrawBrackets}
                   className="press-scale inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-brand-700"
                 >
-                  <Shuffle size={14} /> Next: draw brackets
+                  <Shuffle size={14} /> {usesPlacementDraw(category) ? 'Next: draw the placement round' : 'Next: draw brackets'}
                 </button>
               )}
               {canDraw && !revealedAt && (
@@ -540,7 +542,13 @@ export default function PartnerDrawPanel({
       )}
 
       {addOpen && (
-        <AddPlayerModal categories={[category]} defaultCategoryId={category.id} onAdd={addPlayer} onClose={() => setAddOpen(false)} />
+        <AddPlayerModal
+          categories={[category]}
+          defaultCategoryId={category.id}
+          shirtSizes={event?.ask_shirt_size ? offeredShirtSizes(event) : null}
+          onAdd={addPlayer}
+          onClose={() => setAddOpen(false)}
+        />
       )}
 
       {fixOpen && (

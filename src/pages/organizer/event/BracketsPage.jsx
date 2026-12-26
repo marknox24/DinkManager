@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeftRight, ArrowRight, ArrowRightLeft, CheckCircle2, ChevronDown, Crown, Download, GitBranch, History, ListChecks, ListOrdered, Radio, RefreshCw, Scale, Settings2, Shuffle, Timer, Undo2, UserMinus, UserPlus, X } from 'lucide-react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle, ArrowLeftRight, ArrowRight, ArrowRightLeft, CheckCircle2, ChevronDown, Crown, Download, GitBranch, History, ListChecks, ListOrdered, Lock, Radio, RefreshCw, Scale, Settings2, Shuffle, Timer, Undo2, UserMinus, UserPlus, X } from 'lucide-react';
 import { listCategories, listRegistrations } from '../../../data/eventsApi';
 import {
   deleteBracketsForCategory,
   generateBrackets,
+  generateSingleEliminationRound1,
   getBracketProgressForCategory,
   listBracketChanges,
   listBracketsForCategory,
@@ -15,6 +16,7 @@ import {
   recordBracketRandomization,
   regenerateMatchListForCategory,
   reinstateTeam,
+  resetCategoryMatchlist,
   setBracketCapacity,
   setGamesPerTeam,
   withdrawTeam,
@@ -42,8 +44,10 @@ import EventWorkspaceLayout from '../../../components/organizer/EventWorkspaceLa
 import ConnectionStatusPill from '../../../components/organizer/ConnectionStatusPill';
 import OfflineQueueBanner from '../../../components/organizer/OfflineQueueBanner';
 import RandomizerModal from '../../../components/organizer/RandomizerModal';
+import PlacementDrawModal from '../../../components/organizer/PlacementDrawModal';
 import PartnerDrawPanel, { PartnerSteps } from '../../../components/organizer/PartnerDrawPanel';
 import { isRandomPartner, pairsAsEntries } from '../../../utils/partnerDraw';
+import { PLACEMENT_MIN_TEAMS, placementStarted, usesPlacementDraw } from '../../../utils/placementDraw';
 import AddPlayerToBracketModal from '../../../components/organizer/AddPlayerToBracketModal';
 import MoveTeamModal from '../../../components/organizer/MoveTeamModal';
 import TransferBadge from '../../../components/organizer/TransferBadge';
@@ -74,6 +78,8 @@ import { isKnockoutFormat } from '../../../utils/formats';
 import BracketView from '../../../components/brackets/BracketView';
 import { LoadingBlock } from '../../../components/ui/LoadingScreen';
 import { isTeamEvent, teamWithLineup } from '../../../utils/teamRoster';
+
+const PLACEMENT_LOCKED = 'A placement match has started. Draw again is no longer available.';
 
 // One collapsible section per drawn pool — standings + its own recent
 // matches. Starting/logging matches lives on Match List; this page draws
@@ -492,7 +498,8 @@ export default function BracketsPage() {
   const [bracketsStale, setBracketsStale] = useState(false);
   const [categoryMatches, setCategoryMatches] = useState([]);
   const [regenerating, setRegenerating] = useState(false);
-  const [showTree, setShowTree] = useState(false);
+  // null = not chosen yet: open for a drawn placement round, else closed.
+  const [showTree, setShowTree] = useState(null);
   // Bracket balancing: the open Move dialog ({ team, fromBracket,
   // initialToId }), the team being dragged, the Balance preview, the
   // just-randomized notice, the change history, and the max per bracket
@@ -511,6 +518,10 @@ export default function BracketsPage() {
 
   const now = useNow(1000);
 
+  // Opened from another page for one category (Registrations' draw button).
+  const openCategoryId = useRef(useLocation().state?.categoryId ?? null);
+  const navigate = useNavigate();
+
   const loadCategories = useCallback(async () => {
     const { data, source, error } = await readWithFallback({
       live: () => listCategories(eventId),
@@ -523,6 +534,11 @@ export default function BracketsPage() {
       return;
     }
     setCategories(data || []);
+    if (openCategoryId.current) {
+      const i = (data || []).findIndex((c) => c.id === openCategoryId.current);
+      openCategoryId.current = null;
+      if (i > 0) setActiveCatIdx(i);
+    }
     setLoaded(true);
   }, [eventId, pushToast]);
 
@@ -558,6 +574,10 @@ export default function BracketsPage() {
   // bracket draw works on the drawn pairs (one entry per pair).
   const randomPartner = isRandomPartner(activeCategory);
   const drawEntries = useMemo(() => (randomPartner ? pairsAsEntries(registrations) : registrations), [randomPartner, registrations]);
+  // Split Double Elimination: always one bracket, so the draw is who plays
+  // whom in the placement round (PlacementDrawModal), not "Draw brackets".
+  const placement = usesPlacementDraw(activeCategory);
+  const treeOpen = showTree ?? (placement && brackets.length > 0);
   const patchActiveCategory = useCallback(
     (patch) => setCategories((prev) => prev.map((c) => (c.id === activeCategory?.id ? { ...c, ...patch } : c))),
     [activeCategory?.id]
@@ -985,6 +1005,17 @@ export default function BracketsPage() {
     return true;
   };
 
+  // Opens the draw: placement round for a Split Double Elimination, else the
+  // bracket randomizer.
+  const openDraw = () => {
+    if (blockIfLocked() || blockIfOffline()) return;
+    if (placement && drawEntries.length < PLACEMENT_MIN_TEAMS) {
+      pushToast(`The placement round needs at least ${PLACEMENT_MIN_TEAMS} teams. This category has ${drawEntries.length}.`, 'error');
+      return;
+    }
+    setRandomizerOpen(true);
+  };
+
   const handleGenerate = async (grouping) => {
     if (blockIfLocked() || blockIfOffline()) return;
     const again = brackets.length > 0;
@@ -1004,6 +1035,44 @@ export default function BracketsPage() {
     } catch (e) {
       pushToast(e.message, 'error');
     }
+  };
+
+  // Confirm in the placement draw: saves the one bracket in draw order and
+  // creates its placement matches straight away, then opens the Match List.
+  // Drawing again first clears the old matches through the database function
+  // that refuses once one has been started or scored.
+  const handlePlacementDraw = async (order) => {
+    if (blockIfLocked() || blockIfOffline()) return;
+    const categoryId = activeCategory.id;
+    const again = brackets.length > 0;
+    const reload = () => Promise.all([loadBrackets(), loadLiveMatches(), loadBracketProgress(), loadCategoryMatches(), loadChanges()]);
+    try {
+      if (again) {
+        try {
+          await resetCategoryMatchlist(categoryId);
+        } catch (e) {
+          if (e.code !== '23514') throw e;
+          setRandomizerOpen(false);
+          await reload();
+          pushToast(PLACEMENT_LOCKED, 'error');
+          return;
+        }
+        await deleteBracketsForCategory(categoryId);
+      }
+      await generateBrackets(categoryId, { A: order });
+      await recordBracketRandomization(categoryId, again);
+    } catch (e) {
+      pushToast(e.message, 'error');
+      await reload();
+      return;
+    }
+    try {
+      const { matches: created } = await generateSingleEliminationRound1(categoryId);
+      pushToast(`Placement round drawn. ${created.length} matches are ready to play.`, 'success');
+    } catch (e) {
+      pushToast(`The draw is saved, but its matches weren't created: ${e.message} Create them here with "Preview & generate Round 1".`, 'error');
+    }
+    navigate(`/events/${eventId}/matchlist`, { state: { categoryId } });
   };
 
   // These three route through OfflineSyncContext's enqueueWrite instead of
@@ -1215,6 +1284,11 @@ export default function BracketsPage() {
 
   const handleRedrawClick = async () => {
     if (blockIfLocked() || blockIfOffline()) return;
+    // The placement draw's own first screen says what gets replaced.
+    if (placement) {
+      openDraw();
+      return;
+    }
     const ok = await confirm({
       title: `Randomize ${activeCategory?.name} again?`,
       message: `Randomizing again will replace the current bracket assignments, including any manual moves.${
@@ -1282,18 +1356,24 @@ export default function BracketsPage() {
             ))}
           </div>
 
+          {isLocked && canRedraw && (
+            <p className="flex items-center gap-2 rounded-2xl border border-ink-200 bg-white px-4 py-3 text-sm font-semibold text-ink-600">
+              <Lock size={14} className="shrink-0 text-ink-400" /> This event is finished, so draws are locked.
+            </p>
+          )}
+
           {bracketTreeApplies(activeCategory || {}) && (
             <div className="rounded-2xl border border-ink-100 bg-white p-4 shadow-sm">
               <button
-                onClick={() => setShowTree((v) => !v)}
+                onClick={() => setShowTree(!treeOpen)}
                 className="flex w-full items-center justify-between gap-2 text-sm font-bold text-ink-800"
               >
                 <span className="flex items-center gap-2">
                   <GitBranch size={15} className="text-brand-600" /> Bracket tree
                 </span>
-                <ChevronDown size={15} className={`text-ink-400 transition-transform duration-150 ${showTree ? 'rotate-180' : ''}`} />
+                <ChevronDown size={15} className={`text-ink-400 transition-transform duration-150 ${treeOpen ? 'rotate-180' : ''}`} />
               </button>
-              {showTree && (
+              {treeOpen && (
                 <div className="mt-4 border-t border-ink-100 pt-4">
                   {/* Keyed: useMatchSchedule only reads `categories` on mount. */}
                   <BracketView key={activeCategory.id} event={event} categories={[activeCategory]} mode="organizer" />
@@ -1335,7 +1415,7 @@ export default function BracketsPage() {
             </div>
           ) : brackets.length === 0 && randomPartner ? (
             <>
-              <PartnerSteps step={drawEntries.length > 0 ? 3 : registrations.length > 0 ? 2 : 1} />
+              <PartnerSteps placement={placement} step={drawEntries.length > 0 ? 3 : registrations.length > 0 ? 2 : 1} />
               <PartnerDrawPanel
                 event={event}
                 category={activeCategory}
@@ -1345,17 +1425,19 @@ export default function BracketsPage() {
                 canAddPlayers={can('registrations') && !isLocked}
                 onRegistrationsChanged={loadBrackets}
                 onCategoryPatch={patchActiveCategory}
-                onDrawBrackets={() => setRandomizerOpen(true)}
+                onDrawBrackets={openDraw}
               />
             </>
           ) : brackets.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-ink-200 bg-white p-8 text-center">
               <Shuffle size={22} className="mx-auto mb-2 text-ink-300" />
-              <p className="text-sm font-semibold text-ink-700">No brackets drawn yet for {activeCategory?.name}</p>
+              <p className="text-sm font-semibold text-ink-700">
+                {placement ? 'The placement round isn’t drawn yet for' : 'No brackets drawn yet for'} {activeCategory?.name}
+              </p>
               {registrations.length === 0 ? (
                 <>
                   <p className="mx-auto mt-1 max-w-sm text-xs text-ink-500">
-                    Brackets are drawn from approved players. Nobody is approved in this category yet — approve sign-ups first, then come back here.
+                    The draw uses approved players. Nobody is approved in this category yet — approve sign-ups first, then come back here.
                   </p>
                   <Link
                     to={`/events/${eventId}/manage`}
@@ -1366,22 +1448,24 @@ export default function BracketsPage() {
                 </>
               ) : (
                 <p className="mx-auto mt-1 max-w-sm text-xs text-ink-500">
-                  {registrations.length} approved {registrations.length === 1 ? 'team is' : 'teams are'} ready. The draw splits them into brackets at random — you can still move players afterwards.
+                  {registrations.length} approved {registrations.length === 1 ? 'team is' : 'teams are'} ready.{' '}
+                  {placement
+                    ? 'The draw decides who plays whom in the placement round. Winners go to the Upper bracket, losers to the Lower bracket.'
+                    : 'The draw splits them into brackets at random — you can still move players afterwards.'}
                 </p>
               )}
-              {canRedraw && registrations.length > 0 && (
+              {canRedraw && !isLocked && registrations.length > 0 && (
                 <button
-                  onClick={() => setRandomizerOpen(true)}
-                  disabled={registrations.length === 0}
+                  onClick={openDraw}
                   className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-50"
                 >
-                  <Shuffle size={14} /> Draw brackets
+                  <Shuffle size={14} /> {placement ? 'Draw the placement round' : 'Draw brackets'}
                 </button>
               )}
             </div>
           ) : (
             <>
-              {randomPartner && <PartnerSteps step={matchlistStatus ? 4 : 3} />}
+              {randomPartner && <PartnerSteps placement={placement} step={matchlistStatus ? 4 : 3} />}
               {bracketsStale && (
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800">
                   <span className="flex items-center gap-2">
@@ -1416,7 +1500,9 @@ export default function BracketsPage() {
                     <h2 className="font-display text-base font-bold text-ink-900">{activeCategory?.name}</h2>
                     <p className="text-xs text-ink-500">
                       {balance ? `${balance.total} ${balance.total === 1 ? 'team' : 'teams'} · ` : ''}
-                      {brackets.length} {brackets.length === 1 ? 'bracket' : 'brackets'}
+                      {placement
+                        ? `${balance ? `${Math.floor(balance.total / 2)} placement matches, then ` : ''}Upper and Lower brackets`
+                        : `${brackets.length} ${brackets.length === 1 ? 'bracket' : 'brackets'}`}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1462,6 +1548,7 @@ export default function BracketsPage() {
                       // The obvious next step once the draw is done.
                       <Link
                         to={`/events/${eventId}/matchlist`}
+                        state={{ categoryId: activeCategory?.id }}
                         className="press-scale flex items-center gap-1 rounded-full bg-brand-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-brand-700"
                       >
                         Next: Match List <ArrowRight size={12} />
@@ -1470,7 +1557,7 @@ export default function BracketsPage() {
                   </div>
                 </div>
 
-                {poolsWithTeams && (
+                {poolsWithTeams && !placement && (
                   <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {poolsWithTeams.map((b) => {
                       const n = b.teams.length;
@@ -1496,7 +1583,7 @@ export default function BracketsPage() {
                   </div>
                 )}
 
-                {balance && (
+                {balance && !placement && (
                   <p className={`mt-3 flex items-center gap-1.5 text-xs font-semibold ${balance.balanced ? 'text-emerald-700' : 'text-amber-700'}`}>
                     {balance.balanced ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
                     {balance.balanced ? 'Balanced' : 'Uneven bracket distribution'}
@@ -1519,6 +1606,7 @@ export default function BracketsPage() {
                   </div>
                 )}
 
+                {!placement && (
                 <MatchSettingsSection
                   key={activeCategory.id}
                   gamesPerTeamApplies={gamesPerTeamApplies}
@@ -1533,6 +1621,7 @@ export default function BracketsPage() {
                   savingCapacity={savingCapacity}
                   onSaveCapacity={handleSaveCapacity}
                 />
+                )}
 
                 {canMove && (
                   <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 pt-4">
@@ -1546,12 +1635,18 @@ export default function BracketsPage() {
                       <Scale size={12} /> Balance Brackets
                     </button>
                     )}
-                    <button
-                      onClick={handleRedrawClick}
-                      className="flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3.5 py-1.5 text-xs font-bold text-ink-600 transition hover:bg-ink-100"
-                    >
-                      <Shuffle size={12} /> Randomize Again
-                    </button>
+                    {placement && placementStarted(categoryMatches) ? (
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
+                        <Lock size={12} className="shrink-0" /> {PLACEMENT_LOCKED}
+                      </p>
+                    ) : (
+                      <button
+                        onClick={handleRedrawClick}
+                        className="flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3.5 py-1.5 text-xs font-bold text-ink-600 transition hover:bg-ink-100"
+                      >
+                        <Shuffle size={12} /> {placement ? 'Draw again' : 'Randomize Again'}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1664,6 +1759,8 @@ export default function BracketsPage() {
                               <strong className="font-semibold">{c.team_label}</strong> moved from Bracket {c.from_bracket} to Bracket {c.to_bracket}
                               {c.action === 'balanced' && <span className="text-ink-400"> (Balance Brackets)</span>}
                             </>
+                          ) : placement && /^randomized/.test(c.action) ? (
+                            `Placement round drawn${c.action === 'randomized_again' ? ' again' : ''} — ${(c.details || '').split(' into ')[0]}`
                           ) : c.action === 'randomized' ? (
                             `Bracket randomization performed — ${c.details}`
                           ) : c.action === 'randomized_again' ? (
@@ -1685,7 +1782,18 @@ export default function BracketsPage() {
         </div>
       )}
 
-      {randomizerOpen && activeCategory && (
+      {randomizerOpen && activeCategory && placement && (
+        <PlacementDrawModal
+          category={activeCategory}
+          entries={drawEntries}
+          again={brackets.length > 0}
+          allowSameClub={!!event.randomizer_allow_same_club}
+          onConfirm={handlePlacementDraw}
+          onClose={() => setRandomizerOpen(false)}
+        />
+      )}
+
+      {randomizerOpen && activeCategory && !placement && (
         <RandomizerModal
           category={activeCategory}
           registrations={drawEntries}

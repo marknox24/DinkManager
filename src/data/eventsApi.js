@@ -624,6 +624,41 @@ export async function expireCheckin(registrationId, slot) {
   if (error) throw error;
 }
 
+// The same two for the public check-in page. They go through a database
+// function because a direct update only works for visitors who aren't signed
+// in; a player signed in to their own account would silently change nothing.
+export async function selfCheckIn(registrationId, slot) {
+  const { error } = await supabase.rpc('self_check_in', { p_registration_id: registrationId, p_slot: slot, p_in: true });
+  if (error) throw error;
+  return getCheckinRegistration(registrationId);
+}
+
+export async function releaseSelfCheckIn(registrationId, slot) {
+  const { error } = await supabase.rpc('self_check_in', { p_registration_id: registrationId, p_slot: slot, p_in: false });
+  if (error) throw error;
+}
+
+// T-shirts of an entry's checked-in players: [{ key, name, size, claimed_at }].
+export async function getCheckinShirts(registrationId) {
+  const { data, error } = await supabase.rpc('checkin_shirts', { p_registration_id: registrationId });
+  if (error) throw error;
+  return data || [];
+}
+
+// A player saying "I got my shirt". Only the organizer can undo it.
+export async function claimCheckinShirts(registrationId, keys) {
+  const { data, error } = await supabase.rpc('claim_checkin_shirts', { p_registration_id: registrationId, p_keys: keys });
+  if (error) throw error;
+  return data || [];
+}
+
+// Organizer / check-in staff. Returns the entry's shirts_claimed.
+export async function setShirtClaimed(registrationId, key, claimed) {
+  const { data, error } = await supabase.rpc('set_shirt_claimed', { p_registration_id: registrationId, p_key: key, p_claimed: claimed });
+  if (error) throw error;
+  return data || {};
+}
+
 // ---------------------------------------------------------------------------
 // SPONSORS
 // ---------------------------------------------------------------------------

@@ -671,9 +671,11 @@ function feederOrder(prev, next) {
 }
 
 // False while a tree is nothing but projected placeholders — a playoff
-// ladder whose first stage hasn't been generated yet.
+// ladder whose first stage hasn't been generated yet. A split Double
+// Elimination counts its placement round too: with no byes, its Upper bracket
+// is all placeholders until that round is over.
 export function treeHasRealMatch(tree) {
-  return tree.rounds.some((round) => round.matches.some((m) => m.status !== 'projected'));
+  return [...(tree.placement || []), ...tree.rounds].some((round) => round.matches.some((m) => m.status !== 'projected'));
 }
 
 // categories: category rows, each optionally carrying `ladder` (the caller

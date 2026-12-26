@@ -62,6 +62,7 @@ import TransferPlayerModal from '../../../components/organizer/TransferPlayerMod
 import RefundRegistrationModal from '../../../components/organizer/RefundRegistrationModal';
 import { refundLine } from '../../../utils/refunds';
 import { offeredShirtSizes, shirtSizeLine, tallyShirtSizes } from '../../../utils/shirtSizes';
+import { usesPlacementDraw } from '../../../utils/placementDraw';
 import { genderShort, isTeamEvent, normalizeRoster, rosterShortfall } from '../../../utils/teamRoster';
 import ShirtSizeTally from '../../../components/organizer/ShirtSizeTally';
 import RegistrationStatusBadge, { STATUS_LABELS } from '../../../components/player/RegistrationStatusBadge';
@@ -209,7 +210,7 @@ function CategorySection({
             onClick={onDrawBrackets}
             className="press-scale flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-50 px-3 py-1.5 text-[11px] font-bold text-brand-700 hover:bg-brand-100"
           >
-            <Shuffle size={12} /> {randomPartner && !pairedCount ? 'Draw partners' : 'Draw brackets'}
+            <Shuffle size={12} /> {randomPartner && !pairedCount ? 'Draw partners' : usesPlacementDraw(cat) ? 'Draw placement round' : 'Draw brackets'}
           </button>
         </div>
       </div>
@@ -899,7 +900,7 @@ export default function RegistrationsPage() {
                     isFiltering={isFiltering}
                     isCollapsed={!isFiltering && collapsedCategoryIds.has(cat.id)}
                     onToggle={() => toggleCategory(cat.id)}
-                    onDrawBrackets={() => navigate(`/events/${eventId}/brackets`)}
+                    onDrawBrackets={() => navigate(`/events/${eventId}/brackets`, { state: { categoryId: cat.id } })}
                     onToggleRegistration={canToggleRegistration ? () => toggleRegistrationClosed(cat) : null}
                     bracketAssignments={bracketAssignments}
                     onApprove={(r) => setStatus(r, 'approved')}
@@ -943,7 +944,7 @@ export default function RegistrationsPage() {
 
       {editingReg && (
         <EditRegistrationModal
-            shirtSizes={event?.ask_shirt_size ? offeredShirtSizes(event) : null}
+          shirtSizes={event?.ask_shirt_size ? offeredShirtSizes(event) : null}
           registration={editingReg}
           categories={categories}
           inBracket={Boolean(bracketAssignments[editingReg.id])}
@@ -966,7 +967,12 @@ export default function RegistrationsPage() {
       )}
 
       {addModalOpen && (
-        <AddPlayerModal categories={categories} onAdd={handleAddPlayer} onClose={() => setAddModalOpen(false)} />
+        <AddPlayerModal
+          categories={categories}
+          shirtSizes={event?.ask_shirt_size ? offeredShirtSizes(event) : null}
+          onAdd={handleAddPlayer}
+          onClose={() => setAddModalOpen(false)}
+        />
       )}
 
       {importModalOpen && (
